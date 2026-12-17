@@ -63,9 +63,7 @@ func New(cl *client.Client, opts ...Option) *Server {
 		o(s)
 	}
 
-	tmpl := template.New("").Funcs(template.FuncMap{
-		"pageTitle": pageTitle,
-	})
+	tmpl := template.New("").Funcs(templateFuncs())
 	tmpl = template.Must(tmpl.ParseFS(templateFS, "templates/*.html"))
 	s.tmpl = tmpl
 
@@ -138,12 +136,57 @@ func (s *Server) renderTemplate(w http.ResponseWriter, page string, currentPage 
 			}
 		}
 	}
-	tmpl := template.Must(template.Must(template.New("").Funcs(template.FuncMap{"pageTitle": pageTitle}).Parse(s.tmplStr("base.html"))).Parse(s.tmplStr(page)))
+	tmpl := template.Must(template.Must(template.New("").Funcs(templateFuncs()).Parse(s.tmplStr("base.html"))).Parse(s.tmplStr(page)))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := tmpl.ExecuteTemplate(w, "base", d)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 	}
+}
+
+// templateFuncs 提供模板用的中文文案映射。
+func templateFuncs() template.FuncMap {
+	return template.FuncMap{
+		"pageTitle":   pageTitle,
+		"outcomeText": outcomeText,
+		"outcomeClass": func(o string) string {
+			switch o {
+			case "claimed", "done":
+				return "badge-success"
+			case "failed":
+				return "badge-danger"
+			case "inactive", "ineligible":
+				return "badge-warning"
+			}
+			return "badge-info"
+		},
+		"outcomeIcon": func(o string) string {
+			switch o {
+			case "claimed", "done":
+				return "fa-check-circle"
+			case "failed":
+				return "fa-times-circle"
+			}
+			return "fa-info-circle"
+		},
+	}
+}
+
+// outcomeText 把签到结果码翻译成中文。
+func outcomeText(o string) string {
+	switch o {
+	case "claimed":
+		return "已领取"
+	case "done":
+		return "已完成"
+	case "inactive":
+		return "无活动"
+	case "ineligible":
+		return "不满足条件"
+	case "failed":
+		return "失败"
+	}
+	return o
 }
 
 func (s *Server) tmplStr(name string) string {
@@ -156,22 +199,22 @@ func (s *Server) tmplStr(name string) string {
 
 func pageTitle(page string) string {
 	switch page {
-	case "dashboard":
-		return "Dashboard — autoclawpi"
-	case "accounts":
-		return "Accounts — autoclawpi"
+	case "dash", "dashboard":
+		return "总览"
+	case "accts", "accounts":
+		return "账号"
 	case "checkin":
-		return "Check-In — autoclawpi"
+		return "签到"
 	case "settings":
-		return "Settings — autoclawpi"
+		return "设置"
 	case "login":
-		return "Login — autoclawpi"
+		return "登录"
 	case "docs":
-		return "API Docs — autoclawpi"
+		return "接口文档"
 	case "health":
-		return "Health — autoclawpi"
+		return "健康检查"
 	case "logs":
-		return "Logs — autoclawpi"
+		return "请求日志"
 	default:
 		return "autoclawpi"
 	}
@@ -222,7 +265,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		renderStandalone(w, "panel-login.html", map[string]any{"Error": "Wrong password"})
+		renderStandalone(w, "panel-login.html", map[string]any{"Error": "密码错误，请重试"})
 		return
 	}
 	renderStandalone(w, "panel-login.html", nil)
@@ -491,11 +534,11 @@ func (s *Server) handleAccountsLoginCaptcha(w http.ResponseWriter, r *http.Reque
 		Provider    string `json:"provider"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "bad request"})
+		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "请求无效"})
 		return
 	}
 	if req.VerifyParam == "" {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "missing verifyParam"})
+		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "缺少验证参数"})
 		return
 	}
 
@@ -519,7 +562,7 @@ func (s *Server) handleAccountsLoginCaptcha(w http.ResponseWriter, r *http.Reque
 		var err error
 		listener, err = net.Listen("tcp", "localhost:18432")
 		if err != nil {
-			json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "no port available"})
+			json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "没有可用端口"})
 			return
 		}
 		callbackPort = 18432
@@ -559,7 +602,7 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" {
-		http.Error(w, "missing code", 400)
+		http.Error(w, "缺少 code 参数", 400)
 		return
 	}
 
@@ -579,11 +622,11 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	out, err := s.cl.Login(ctx, vendor, code, state, navigateURI)
 	if err != nil {
-		http.Error(w, "Login failed: "+err.Error(), 500)
+		http.Error(w, "登录失败："+err.Error(), 500)
 		return
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		http.Error(w, fmt.Sprintf("Login failed: code=%d msg=%s", out.Code, out.Msg), 500)
+		http.Error(w, fmt.Sprintf("登录失败：code=%d msg=%s", out.Code, out.Msg), 500)
 		return
 	}
 
@@ -594,7 +637,7 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	acctID, err := db.AddAccount(out.Data.UserName, out.Data.AccessToken, out.Data.RefreshToken, vendor, userID, out.Data.UserName, deviceID)
 	if err != nil {
-		http.Error(w, "Save failed: "+err.Error(), 500)
+		http.Error(w, "保存失败："+err.Error(), 500)
 		return
 	}
 
@@ -616,7 +659,7 @@ func (s *Server) handleAccountsImport(w http.ResponseWriter, r *http.Request) {
 		accessToken := r.FormValue("access_token")
 		refreshToken := r.FormValue("refresh_token")
 		if accessToken == "" {
-			s.renderTemplate(w, "import.html", "accounts", map[string]any{"Error": "Access token required", "Name": name})
+			s.renderTemplate(w, "import.html", "accounts", map[string]any{"Error": "Access Token 不能为空", "Name": name})
 			return
 		}
 		deviceID := "import-" + fmt.Sprintf("%x", time.Now().UnixNano())
@@ -636,7 +679,7 @@ func (s *Server) handleClaim100MForAccount(w http.ResponseWriter, r *http.Reques
 	a, err := db.GetAccount(id)
 	if err != nil || a == nil || a.AccessToken == "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> Account not found</div>`)
+		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> 未找到该账号</div>`)
 		return
 	}
 	s.doClaim100M(w, r, a)
@@ -645,27 +688,27 @@ func (s *Server) handleClaim100MForAccount(w http.ResponseWriter, r *http.Reques
 // handleClaim100M mengklaim reward 100M token untuk akun (JSON body).
 func (s *Server) handleClaim100M(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "POST only"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
 		return
 	}
 	var req struct {
 		AccountID int64 `json:"account_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "invalid body"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "请求体无效"})
 		return
 	}
 	if req.AccountID <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "account_id required"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "缺少 account_id"})
 		return
 	}
 	a, err := db.GetAccount(req.AccountID)
 	if err != nil || a == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "msg": "account not found"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "msg": "账号不存在"})
 		return
 	}
 	if a.AccessToken == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "account has no token"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "账号缺少 Token"})
 		return
 	}
 	s.doClaim100M(w, r, a)
@@ -679,7 +722,7 @@ func (s *Server) doClaim100M(w http.ResponseWriter, r *http.Request, a *db.Accou
 	token, err := s.cl.ClaimNewbieToken(ctx, a.AccessToken)
 	if err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> Claim gagal: %s</div>`, template.HTMLEscapeString(err.Error()))
+		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> 领取失败：%s</div>`, template.HTMLEscapeString(err.Error()))
 		return
 	}
 
@@ -693,9 +736,9 @@ func (s *Server) doClaim100M(w http.ResponseWriter, r *http.Request, a *db.Accou
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<div style="padding:14px;border-radius:10px;background:rgba(5,150,105,0.12);border:1px solid rgba(52,211,153,0.25)">
-  <div style="font-size:14px;font-weight:700;color:#34d399;margin-bottom:6px"><i class="fas fa-gift"></i> 100M Token Claimed!</div>
+  <div style="font-size:14px;font-weight:700;color:#34d399;margin-bottom:6px"><i class="fas fa-gift"></i> 100M Token 领取成功！</div>
   <div style="font-size:12px;color:#a7f3d0;font-family:mono;word-break:break-all;margin-bottom:8px">%s</div>
-  <div style="font-size:13px;color:#e2e8f0">Balance: <span style="color:#fbbf24;font-weight:700">%d pts</span></div>
+  <div style="font-size:13px;color:#e2e8f0">余额：<span style="color:#fbbf24;font-weight:700">%d 积分</span></div>
 </div>`, template.HTMLEscapeString(token), points)
 }
 
@@ -797,12 +840,12 @@ func saveAPIKeys(keys []apiKeyEntry) {
 func (s *Server) handleSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	pwd := r.FormValue("password")
 	if pwd == "" {
-		w.Write([]byte(`<span style="color:#f87171">Password cannot be empty</span>`))
+		w.Write([]byte(`<span style="color:#f87171">密码不能为空</span>`))
 		return
 	}
 	s.password = pwd
 	http.SetCookie(w, &http.Cookie{Name: "panel_auth", Value: pwd, Path: "/", MaxAge: 86400 * 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	w.Write([]byte(`<span style="color:#34d399">Password updated</span>`))
+	w.Write([]byte(`<span style="color:#34d399">密码已更新</span>`))
 }
 
 func (s *Server) handleSettingsStrategy(w http.ResponseWriter, r *http.Request) {
@@ -810,26 +853,26 @@ func (s *Server) handleSettingsStrategy(w http.ResponseWriter, r *http.Request) 
 	if strat != "" {
 		s.strategy = strat
 	}
-	w.Write([]byte(`<span style="color:#34d399">Strategy updated</span>`))
+	w.Write([]byte(`<span style="color:#34d399">轮询策略已更新</span>`))
 }
 
 func (s *Server) handleSettingsAPIKey(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
 	key := r.FormValue("apikey")
 	if name == "" || key == "" {
-		w.Write([]byte(`<span style="color:#f87171">Name and key required</span>`))
+		w.Write([]byte(`<span style="color:#f87171">名称和 Key 不能为空</span>`))
 		return
 	}
 	keys := loadAPIKeys()
 	keys = append(keys, apiKeyEntry{Name: name, Key: key})
 	saveAPIKeys(keys)
-	w.Write([]byte(`<span style="color:#34d399">API key added</span>`))
+	w.Write([]byte(`<span style="color:#34d399">API Key 已添加</span>`))
 }
 
 func (s *Server) handleSettingsAPIKeyDelete(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
 	if name == "" {
-		w.Write([]byte(`<span style="color:#f87171">Name required</span>`))
+		w.Write([]byte(`<span style="color:#f87171">名称不能为空</span>`))
 		return
 	}
 	keys := loadAPIKeys()
@@ -840,7 +883,7 @@ func (s *Server) handleSettingsAPIKeyDelete(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	saveAPIKeys(filtered)
-	w.Write([]byte(`<span style="color:#34d399">API key deleted</span>`))
+	w.Write([]byte(`<span style="color:#34d399">API Key 已删除</span>`))
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -875,7 +918,7 @@ func (s *Server) handleHealthRun(w http.ResponseWriter, r *http.Request) {
 	var results []result
 	for _, a := range accounts {
 		if !a.Active {
-			results = append(results, result{ID: a.ID, OK: false, Error: "inactive"})
+			results = append(results, result{ID: a.ID, OK: false, Error: "已停用"})
 			continue
 		}
 		// Try refresh directly
@@ -894,7 +937,7 @@ func (s *Server) handleHealthRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) refreshTokenAPI(acct *db.Account) error {
 	if acct.RefreshToken == "" {
-		return fmt.Errorf("no refresh token")
+		return fmt.Errorf("缺少 refresh token")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -903,7 +946,7 @@ func (s *Server) refreshTokenAPI(acct *db.Account) error {
 		return err
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		return fmt.Errorf("refresh code=%d msg=%s", out.Code, out.Msg)
+		return fmt.Errorf("续期失败 code=%d msg=%s", out.Code, out.Msg)
 	}
 	acct.AccessToken = out.Data.AccessToken
 	if out.Data.RefreshToken != "" {
@@ -924,7 +967,7 @@ func handleOAuthCallbackRedirect(w http.ResponseWriter, r *http.Request, cl *cli
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" {
-		http.Error(w, "missing code", 400)
+		http.Error(w, "缺少 code 参数", 400)
 		return
 	}
 
@@ -944,11 +987,11 @@ func handleOAuthCallbackRedirect(w http.ResponseWriter, r *http.Request, cl *cli
 
 	out, err := cl.Login(ctx, vendor, code, state, navigateURI)
 	if err != nil {
-		http.Error(w, "Login failed: "+err.Error(), 500)
+		http.Error(w, "登录失败："+err.Error(), 500)
 		return
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		http.Error(w, fmt.Sprintf("Login failed: code=%d msg=%s", out.Code, out.Msg), 500)
+		http.Error(w, fmt.Sprintf("登录失败：code=%d msg=%s", out.Code, out.Msg), 500)
 		return
 	}
 
@@ -959,7 +1002,7 @@ func handleOAuthCallbackRedirect(w http.ResponseWriter, r *http.Request, cl *cli
 	}
 	acctID, err := db.AddAccount(out.Data.UserName, out.Data.AccessToken, out.Data.RefreshToken, vendor, userID, out.Data.UserName, deviceID)
 	if err != nil {
-		http.Error(w, "Save failed: "+err.Error(), 500)
+		http.Error(w, "保存失败："+err.Error(), 500)
 		return
 	}
 

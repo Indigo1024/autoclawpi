@@ -25,17 +25,17 @@ import (
 
 var version = "dev"
 
-const usage = `autoclawpi — OpenAI-compatible proxy untuk AutoClaw (Z.ai)
+const usage = `autoclawpi — AutoClaw 国际版 OpenAI 兼容反代与面板
 
-Pemakaian:
-  autoclawpi serve                 jalankan server OpenAI-compatible (default :8787)
-  autoclawpi login                 coba login OAuth via browser (butuh captcha solve)
-  autoclawpi import                import token manual (stdin: access [refresh])
-  autoclawpi refresh               perbarui access token via refresh token
-  autoclawpi checkin               jalankan check-in lengkap (user-info -> daily -> card -> claim)
-  autoclawpi status                tampilkan status login (token disensor)
-  autoclawpi logout                hapus kredensial tersimpan
-  autoclawpi version               tampilkan versi
+用法：
+  autoclawpi serve                 启动服务（OpenAI 兼容接口 + 网页面板，默认 :8787）
+  autoclawpi login                 通过浏览器 OAuth 登录（需要过人机验证）
+  autoclawpi import                手动导入 Token（stdin：access [refresh]）
+  autoclawpi refresh               用 refresh token 续期 access token
+  autoclawpi checkin               执行完整签到（user-info -> 每日签到 -> 连签卡片 -> 领取）
+  autoclawpi status                查看登录状态（Token 已打码）
+  autoclawpi logout                清除已保存的凭据
+  autoclawpi version               显示版本号
 `
 
 func main() {
@@ -69,7 +69,7 @@ func main() {
 		err = cmdStatus()
 	case "logout":
 		err = store.Clear()
-		fmt.Println("kredensial dihapus")
+		fmt.Println("凭据已删除")
 	case "account", "accounts":
 		err = cmdAccount(os.Args[2:])
 	case "checkin":
@@ -153,7 +153,7 @@ func cmdServe(args []string) error {
 		_ = httpSrv.Shutdown(shCtx)
 	}()
 
-	fmt.Printf("autoclawpi listen di http://%s\n", addr)
+	fmt.Printf("autoclawpi 已启动，监听 http://%s\n", addr)
 	fmt.Printf("  API:  /v1/chat/completions, /v1/models\n")
 	fmt.Printf("  Panel: /, /accounts, /checkin, /settings\n")
 	fmt.Printf("  Checkin: enabled=%v domestic=%v\n", cfg.IsCheckinEnabled(), cfg.CheckinDomestic)
@@ -176,7 +176,7 @@ func finishLogin(ctx context.Context, cl *client.Client, vendor, code, state, na
 		return err
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		return fmt.Errorf("login gagal code=%d msg=%s", out.Code, out.Msg)
+		return fmt.Errorf("登录失败 code=%d msg=%s", out.Code, out.Msg)
 	}
 	c := &store.Creds{
 		AccessToken:  out.Data.AccessToken,
@@ -187,7 +187,7 @@ func finishLogin(ctx context.Context, cl *client.Client, vendor, code, state, na
 	if err := store.Save(c); err != nil {
 		return err
 	}
-	fmt.Println("login sukses — kredensial tersimpan terenkripsi.")
+	fmt.Println("登录成功，凭据已加密保存。")
 	return cmdStatus()
 }
 
@@ -221,7 +221,7 @@ func cmdImport(args []string) error {
 	if err := store.Save(c); err != nil {
 		return err
 	}
-	fmt.Println("kredensial tersimpan.")
+	fmt.Println("凭据已保存。")
 	return cmdStatus()
 }
 
@@ -232,7 +232,7 @@ func cmdRefresh(args []string) error {
 		return err
 	}
 	if c.RefreshToken == "" {
-		return fmt.Errorf("tidak ada refresh token tersimpan")
+		return fmt.Errorf("没有已保存的 refresh token")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -241,7 +241,7 @@ func cmdRefresh(args []string) error {
 		return err
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		return fmt.Errorf("refresh gagal code=%d msg=%s", out.Code, out.Msg)
+		return fmt.Errorf("续期失败 code=%d msg=%s", out.Code, out.Msg)
 	}
 	c.AccessToken = out.Data.AccessToken
 	if out.Data.RefreshToken != "" {

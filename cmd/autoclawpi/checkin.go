@@ -18,7 +18,7 @@ import (
 // cmdCheckin menjalankan alur check-in lengkap (magpie-style) untuk semua akun.
 func cmdCheckin(args []string) error {
 	fs := flag.NewFlagSet("checkin", flag.ExitOnError)
-	accountID := fs.Int64("account", 0, "ID akun (0 = semua akun)")
+	accountID := fs.Int64("account", 0, "账号 ID（0 表示全部账号）")
 	dryRun := fs.Bool("dry-run", false, "tampilkan rencana tanpa klaim")
 	ledger := fs.Bool("ledger", true, "verifikasi ledger setelah check-in")
 	fs.Parse(args)
@@ -32,7 +32,7 @@ func cmdCheckin(args []string) error {
 		return err
 	}
 	if len(accounts) == 0 {
-		return fmt.Errorf("tidak ada akun, login dulu")
+		return fmt.Errorf("还没有账号，请先登录")
 	}
 
 	runner := checkin.New(cl)
@@ -85,7 +85,7 @@ func cmdCheckin(args []string) error {
 	}
 
 	if !anyClaimed && !*dryRun {
-		fmt.Println("\n semua task udah di-claim hari ini / tidak ada yang baru")
+		fmt.Println("\n今天的任务都已领取，没有新的可领")
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func printPart(label string, p *checkin.Part) {
 // refreshAccountToken me-refresh access token akun lalu menyimpannya kembali.
 func refreshAccountToken(cl *client.Client, a *db.Account) (string, error) {
 	if a.RefreshToken == "" {
-		return "", fmt.Errorf("tidak ada refresh token")
+		return "", fmt.Errorf("缺少 refresh token")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -117,7 +117,7 @@ func refreshAccountToken(cl *client.Client, a *db.Account) (string, error) {
 		return "", err
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		return "", fmt.Errorf("refresh gagal code=%d msg=%s", out.Code, out.Msg)
+		return "", fmt.Errorf("续期失败 code=%d msg=%s", out.Code, out.Msg)
 	}
 	a.AccessToken = out.Data.AccessToken
 	if out.Data.RefreshToken != "" {

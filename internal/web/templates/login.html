@@ -1,30 +1,30 @@
 {{define "content"}}
-<div style="margin-bottom:24px">
-  <h1 style="font-size:22px;font-weight:700;margin-bottom:4px">Login OAuth</h1>
-  <p style="color:#64748b;font-size:14px">Add a new AutoClaw account via OAuth</p>
+<div style="margin-bottom:20px">
+  <h1 class="page-title">OAuth 登录</h1>
+  <p class="page-sub">通过 OAuth 添加新的 AutoClaw 账号</p>
 </div>
 
-<div class="card" style="padding:24px;max-width:500px">
+<div class="card" style="padding:20px;max-width:520px">
   {{if .Step}}
   <div style="display:flex;gap:8px;margin-bottom:20px;align-items:center">
-    <div style="background:#4f46e5;color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">1</div>
-    <div style="font-size:14px;font-weight:500">Solve captcha</div>
+    <div style="background:#4f46e5;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">1</div>
+    <div style="font-size:13px;font-weight:500">完成验证</div>
     <div style="flex:1;border-top:1px dashed #2a2a32"></div>
-    <div style="background:{{if .StepDone}}#4f46e5{{else}}#2a2a32{{end}};color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">2</div>
-    <div style="font-size:14px;font-weight:500;color:{{if .StepDone}}#e2e8f0{{else}}#64748b{{end}}">Login Z.ai</div>
+    <div style="background:{{if .StepDone}}#4f46e5{{else}}#2a2a32{{end}};color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">2</div>
+    <div style="font-size:13px;font-weight:500;color:{{if .StepDone}}#e2e8f0{{else}}#64748b{{end}}">登录 AutoClaw</div>
   </div>
   {{end}}
 
   {{if .Error}}
-  <div style="background:#991b1b20;color:#f87171;padding:10px;border-radius:8px;font-size:13px;margin-bottom:16px">
+  <div style="background:#991b1b20;color:#f87171;padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:16px">
     <i class="fas fa-exclamation-circle"></i> {{.Error}}
   </div>
   {{end}}
 
   {{if eq .Flow "captcha"}}
   <div id="captcha-zone" style="min-height:80px;margin:16px 0;display:flex;justify-content:center"></div>
-  <button id="captcha-btn" class="btn btn-primary" style="width:100%;justify-content:center" disabled>
-    <i class="fas fa-spinner fa-spin"></i> Loading...
+  <button id="captcha-btn" class="btn btn-primary" style="width:100%" disabled>
+    <i class="fas fa-spinner fa-spin"></i> 加载中…
   </button>
   <div id="status" style="font-size:13px;color:#64748b;margin-top:12px;text-align:center"></div>
 
@@ -36,16 +36,15 @@
   var btn = document.getElementById('captcha-btn');
   var status = document.getElementById('status');
   var scene = "{{.SceneID}}";
-  var loginUrl = "{{.LoginURL}}";
 
   function init() {
     if (typeof initAliyunCaptcha !== 'function') {
-      status.textContent = 'Loading captcha SDK...';
+      status.textContent = '正在加载验证组件…';
       setTimeout(init, 500);
       return;
     }
-    status.textContent = 'Click button to verify';
-    btn.innerHTML = '<i class="fas fa-shield-alt"></i> Start Verification';
+    status.textContent = '点击按钮开始验证';
+    btn.innerHTML = '<i class="fas fa-shield-alt"></i> 开始验证';
     btn.disabled = false;
 
     initAliyunCaptcha({
@@ -53,11 +52,11 @@
       mode: "popup",
       element: "#captcha-zone",
       button: "#captcha-btn",
+      language: "zh",
       captchaVerifyCallback: function(param) {
-        status.textContent = 'Captcha solved! Redirecting...';
+        status.textContent = '验证通过，正在跳转…';
         btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Redirecting...';
-        // Send verifyParam to server, it will return OAuth URL
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 跳转中…';
         fetch('/accounts/login/captcha-result', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -66,19 +65,18 @@
           if(d.ok && d.url) {
             window.location.href = d.url;
           } else {
-            status.textContent = 'Error: ' + (d.msg || 'Unknown');
+            status.textContent = '出错：' + (d.msg || '未知错误');
             btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-shield-alt"></i> Try Again';
+            btn.innerHTML = '<i class="fas fa-shield-alt"></i> 重试';
           }
         });
         return {captchaResult: true, bizResult: true};
       },
-      slideStyle: {width: 360, height: 40},
-      language: "en",
+      slideStyle: {width: 320, height: 40},
       onError: function(err) {
-        status.textContent = 'Error: ' + (err.message || 'Captcha failed');
+        status.textContent = '出错：' + ((err && err.message) || '验证失败');
         btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-shield-alt"></i> Try Again';
+        btn.innerHTML = '<i class="fas fa-shield-alt"></i> 重试';
       }
     });
   }
@@ -87,20 +85,20 @@
   </script>
   {{else if eq .Flow "done"}}
   <div style="text-align:center;padding:20px">
-    <i class="fas fa-check-circle" style="font-size:48px;color:#34d399;margin-bottom:16px"></i>
-    <div style="font-size:16px;font-weight:600;margin-bottom:8px">Login Successful!</div>
-    <p style="color:#64748b;font-size:14px;margin-bottom:20px">Account has been added successfully</p>
-    <a href="/accounts" class="btn btn-primary"><i class="fas fa-arrow-left"></i> Back to Accounts</a>
+    <i class="fas fa-check-circle" style="font-size:46px;color:#34d399;margin-bottom:14px"></i>
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px">登录成功</div>
+    <p style="color:#64748b;font-size:14px;margin-bottom:18px">账号已成功添加</p>
+    <a href="/accounts" class="btn btn-primary"><i class="fas fa-arrow-left"></i>返回账号列表</a>
   </div>
   {{else}}
   <div style="text-align:center;padding:20px">
-    <i class="fas fa-sign-in-alt" style="font-size:48px;color:#818cf8;margin-bottom:16px"></i>
-    <div style="font-size:16px;font-weight:600;margin-bottom:8px">Add Account via OAuth</div>
-    <p style="color:#64748b;font-size:14px;margin-bottom:20px">This will open a captcha verification, then redirect you to Z.ai to login</p>
+    <i class="fas fa-sign-in-alt" style="font-size:46px;color:#818cf8;margin-bottom:14px"></i>
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px">通过 OAuth 添加账号</div>
+    <p style="color:#64748b;font-size:14px;margin-bottom:18px">下一步会先进行人机验证，再跳转到 AutoClaw 授权页完成登录</p>
     <form method="get" action="/accounts/login/start">
       <input type="hidden" name="vendor" value="zai">
-      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center">
-        <i class="fas fa-google"></i> Continue with Z.ai
+      <button type="submit" class="btn btn-primary" style="width:100%">
+        <i class="fas fa-arrow-right-to-bracket"></i> 继续使用 AutoClaw 登录
       </button>
     </form>
   </div>

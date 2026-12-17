@@ -1,47 +1,45 @@
 {{define "content"}}
-<div style="margin-bottom:24px;display:flex;align-items:center;justify-content:space-between">
+<div class="row" style="margin-bottom:20px;align-items:flex-start">
   <div>
-    <h1 style="font-size:22px;font-weight:700;margin-bottom:4px">Accounts</h1>
-    <p style="color:#64748b;font-size:14px">Manage your AutoClaw accounts</p>
+    <h1 class="page-title">账号</h1>
+    <p class="page-sub">管理你的 AutoClaw 账号</p>
   </div>
-  <div style="display:flex;gap:8px">
-    <a href="/accounts/login" class="btn btn-primary"><i class="fas fa-sign-in-alt"></i> Login OAuth</a>
-    <a href="/accounts/import" class="btn btn-ghost"><i class="fas fa-key"></i> Import Token</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a href="/accounts/login" class="btn btn-primary" style="font-size:12px;padding:8px 12px"><i class="fas fa-sign-in-alt"></i>OAuth 登录</a>
+    <a href="/accounts/import" class="btn btn-ghost" style="font-size:12px;padding:8px 12px"><i class="fas fa-key"></i>导入 Token</a>
   </div>
 </div>
 
-<div style="display:grid;gap:12px">
+<div style="display:grid;gap:10px">
   {{range .Accounts}}
-  <div class="card" style="padding:16px;display:flex;align-items:center;justify-content:space-between">
-    <div style="display:flex;align-items:center;gap:14px;flex:1">
-      <div style="width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,{{if .Provider | eq "google"}}#ea4335,#c5221f{{else}}#4f46e5,#7c3aed{{end}});display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px">
+  <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+    <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0">
+      <div style="width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,{{if .Provider | eq "google"}}#ea4335,#c5221f{{else}}#4f46e5,#7c3aed{{end}});display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;flex-shrink:0">
         <i class="fab {{if .Provider | eq "google"}}fa-google{{else}}fa-z{{end}}"></i>
       </div>
-      <div style="flex:1">
-        <div style="font-weight:600;font-size:14px">{{if .Name}}{{.Name}}{{else}}Account #{{.ID}}{{end}}</div>
-        <div style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <span><i class="fas fa-coins" style="color:#fbbf24"></i> {{.Points}} pts</span>
-          <span>{{if .UserID}}<i class="fas fa-user"></i> {{.UserID}}{{end}}</span>
-          <span class="badge {{if .Active}}badge-success{{else}}badge-danger{{end}}">
-            {{if .Active}}Active{{else}}Inactive{{end}}
-          </span>
-          <span style="color:#475569"><i class="far fa-calendar"></i> {{slice .CreatedAt 0 10}}</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{if .Name}}{{.Name}}{{else}}账号 #{{.ID}}{{end}}</div>
+        <div style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px">
+          <span><i class="fas fa-coins" style="color:#fbbf24"></i> {{.Points}} 积分</span>
+          {{if .UserID}}<span class="hide-sm"><i class="fas fa-user"></i> {{.UserID}}</span>{{end}}
+          <span class="badge {{if .Active}}badge-success{{else}}badge-danger{{end}}">{{if .Active}}启用{{else}}停用{{end}}</span>
+          <span class="hide-sm" style="color:#475569"><i class="far fa-calendar"></i> {{slice .CreatedAt 0 10}}</span>
         </div>
       </div>
     </div>
-    <div style="display:flex;gap:8px">
-      <a href="/accounts/{{.ID}}" class="btn btn-ghost" style="padding:6px 10px"><i class="fas fa-eye"></i></a>
-      <a href="/accounts/{{.ID}}/delete" class="btn btn-danger" style="padding:6px 10px" onclick="return confirm('Hapus akun #{{.ID}}?')"><i class="fas fa-trash"></i></a>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <a href="/accounts/{{.ID}}" class="btn btn-ghost" style="padding:8px 10px"><i class="fas fa-eye"></i></a>
+      <a href="/accounts/{{.ID}}/delete" class="btn btn-danger" style="padding:8px 10px" onclick="return confirm('确定删除账号 #{{.ID}}？')"><i class="fas fa-trash"></i></a>
     </div>
   </div>
   {{else}}
-  <div class="card" style="padding:40px;text-align:center">
-    <i class="fas fa-users" style="font-size:48px;color:#2a2a32;margin-bottom:16px"></i>
-    <div style="font-size:16px;font-weight:600;margin-bottom:8px">No accounts yet</div>
-    <p style="color:#64748b;font-size:14px;margin-bottom:20px">Add your first AutoClaw account to get started</p>
-    <div style="display:flex;justify-content:center;gap:12px">
-      <a href="/accounts/login" class="btn btn-primary"><i class="fas fa-sign-in-alt"></i> Login OAuth</a>
-      <a href="/accounts/import" class="btn btn-ghost"><i class="fas fa-key"></i> Import Token</a>
+  <div class="card" style="padding:36px 20px;text-align:center">
+    <i class="fas fa-users" style="font-size:44px;color:#2a2a32;margin-bottom:14px"></i>
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px">还没有账号</div>
+    <p style="color:#64748b;font-size:14px;margin-bottom:18px">添加第一个 AutoClaw 账号开始使用</p>
+    <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
+      <a href="/accounts/login" class="btn btn-primary"><i class="fas fa-sign-in-alt"></i>OAuth 登录</a>
+      <a href="/accounts/import" class="btn btn-ghost"><i class="fas fa-key"></i>导入 Token</a>
     </div>
   </div>
   {{end}}

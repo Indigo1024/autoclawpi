@@ -90,7 +90,7 @@ func (s *Server) wrapAuth(next http.HandlerFunc) http.HandlerFunc {
 				got = strings.TrimSpace(r.Header.Get("api-key"))
 			}
 			if got != s.apiKey {
-				writeOpenAIError(w, 401, "invalid_api_key", "API key lokal salah")
+				writeOpenAIError(w, 401, "invalid_api_key", "本地 API Key 不正确")
 				return
 			}
 		}
@@ -103,7 +103,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	_ = r.Body.Close()
 	if err != nil {
-		writeOpenAIError(w, 400, "invalid_request_error", "gagal baca body: "+err.Error())
+		writeOpenAIError(w, 400, "invalid_request_error", "读取请求体失败："+err.Error())
 		return
 	}
 
@@ -112,7 +112,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		Stream bool   `json:"stream"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
-		writeOpenAIError(w, 400, "invalid_request_error", "gagal parse body: "+err.Error())
+		writeOpenAIError(w, 400, "invalid_request_error", "解析请求体失败："+err.Error())
 		return
 	}
 	if req.Model == "" {
@@ -123,14 +123,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	route := client.RouteID(req.Model)
 	upstreamBody, err := replaceModel(raw, client.BodyModel(route))
 	if err != nil {
-		writeOpenAIError(w, 400, "invalid_request_error", "gagal olah body: "+err.Error())
+		writeOpenAIError(w, 400, "invalid_request_error", "处理请求体失败："+err.Error())
 		return
 	}
 
 	// Round-robin: coba setiap akun hingga salah satu berhasil
 	accounts, _ := db.ListAccounts()
 	if len(accounts) == 0 {
-		writeOpenAIError(w, 503, "no_accounts", "tidak ada akun tersedia")
+		writeOpenAIError(w, 503, "no_accounts", "没有可用账号")
 		return
 	}
 
@@ -191,7 +191,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Semua akun gagal
-	writeOpenAIError(w, 503, "all_accounts_failed", "semua akun gagal memproses request")
+	writeOpenAIError(w, 503, "all_accounts_failed", "所有账号都处理请求失败")
 }
 
 // forward mengirim request ke upstream dan menulis response ke klien.
@@ -419,7 +419,7 @@ func (s *Server) handleModelDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeOpenAIError(w, 404, "model_not_found", "model tidak dikenal: "+id)
+	writeOpenAIError(w, 404, "model_not_found", "未知模型："+id)
 }
 
 // handleHealth menangani /healthz.
@@ -452,7 +452,7 @@ func (s *Server) refreshToken(acct *db.Account) (bool, error) {
 		return false, err
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		msg := "refresh gagal"
+		msg := "续期失败"
 		if out != nil {
 			msg = out.Msg
 		}

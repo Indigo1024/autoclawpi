@@ -80,12 +80,12 @@ func cmdLogin(args []string) error {
 	_ = ln.Close() // nanti start ulang
 
 	h := &loginHandler{
-		cl:         cl,
-		cfg:        cfg,
-		vendor:     *vendor,
-		codeCh:     make(chan string, 1),
-		verifyCh:   make(chan string, 1),
-		serverPort: actualPort,
+		cl:          cl,
+		cfg:         cfg,
+		vendor:      *vendor,
+		codeCh:      make(chan string, 1),
+		verifyCh:    make(chan string, 1),
+		serverPort:  actualPort,
 		navigateURI: fmt.Sprintf("http://localhost:%d/auth/callback-%s", actualPort, *vendor),
 	}
 
@@ -103,7 +103,7 @@ func cmdLogin(args []string) error {
 	// 4) buka browser ke captcha page
 	captchaURL := fmt.Sprintf("http://localhost:%d/?scene=%s&prefix=%s&supplier=%s",
 		actualPort, capCfg.Data.SceneID, capCfg.Data.Prefix, capCfg.Data.Supplier)
-	fmt.Printf("\nbuka di browser: %s\n", captchaURL)
+	fmt.Printf("\n请在浏览器打开：%s\n", captchaURL)
 	fmt.Println("solve captcha-nya, nanti lanjut OAuth otomatis.")
 	openBrowser(captchaURL)
 
@@ -112,7 +112,7 @@ func cmdLogin(args []string) error {
 	select {
 	case vp := <-h.verifyCh:
 		if vp == "" {
-			return fmt.Errorf("captcha gagal atau dibatalkan")
+			return fmt.Errorf("人机验证失败或被取消")
 		}
 		verifyParam = vp
 		fmt.Println("captcha solved! ambil URL OAuth...")
@@ -180,7 +180,7 @@ func (h *loginHandler) handleCaptchaResult(w http.ResponseWriter, r *http.Reques
 		default:
 		}
 	} else {
-		w.Write([]byte(`{"ok":false,"msg":"gagal"}`))
+		w.Write([]byte(`{"ok":false,"msg":"失败"}`))
 	}
 }
 
@@ -195,7 +195,7 @@ func (h *loginHandler) handleOAuthCallback(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "state mismatch", 400)
 		return
 	}
-	w.Write([]byte("<html><body><h2>Login berhasil! Kembali ke terminal.</h2></body></html>"))
+	w.Write([]byte("<html><body><h2>登录成功，请返回终端。</h2></body></html>"))
 	select {
 	case h.codeCh <- code:
 	default:

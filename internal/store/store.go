@@ -22,7 +22,7 @@ type Creds struct {
 }
 
 // ErrNotFound berarti belum ada akun.
-var ErrNotFound = fmt.Errorf("belum login (tidak ada kredensial tersimpan)")
+var ErrNotFound = fmt.Errorf("尚未登录（没有已保存的凭据）")
 
 // Save menyimpan atau memperbarui akun pertama (single-account).
 func Save(c *Creds) error {

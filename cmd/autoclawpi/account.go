@@ -33,7 +33,7 @@ func listAccounts() error {
 		return err
 	}
 	if len(accounts) == 0 {
-		fmt.Println("tidak ada akun. jalankan 'autoclawpi login' atau 'autoclawpi import'")
+		fmt.Println("还没有账号，请先执行 'autoclawpi login' 或 'autoclawpi import'")
 		return nil
 	}
 	fmt.Printf("%-4s %-20s %-8s %-12s %-8s %s\n", "ID", "Name", "Provider", "User", "Points", "Last Used")
@@ -49,7 +49,7 @@ func listAccounts() error {
 
 func addAccount(args []string) error {
 	fs := flag.NewFlagSet("add", flag.ExitOnError)
-	name := fs.String("name", "", "nama akun")
+	name := fs.String("name", "", "账号名称")
 	access := fs.String("access", "", "access token")
 	refresh := fs.String("refresh", "", "refresh token (opsional)")
 	provider := fs.String("provider", "zai", "zai | google")
@@ -64,7 +64,7 @@ func addAccount(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("akun #%d ditambahkan\n", id)
+	fmt.Printf("账号 #%d 已添加\n", id)
 	return nil
 }
 
@@ -79,7 +79,7 @@ func removeAccount(args []string) error {
 	if err := db.DeleteAccount(id); err != nil {
 		return err
 	}
-	fmt.Printf("akun #%d dihapus\n", id)
+	fmt.Printf("账号 #%d 已删除\n", id)
 	return nil
 }
 
@@ -99,7 +99,7 @@ func showAccount(args []string) error {
 		return err
 	}
 	if a == nil {
-		return fmt.Errorf("akun tidak ditemukan")
+		return fmt.Errorf("账号不存在")
 	}
 
 	// fetch saldo real-time dari server

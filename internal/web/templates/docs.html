@@ -1,120 +1,127 @@
 {{define "content"}}
-<div style="margin-bottom:28px">
-  <h1 style="font-size:24px;font-weight:700;margin-bottom:6px;letter-spacing:-.02em">API Documentation</h1>
-  <p style="color:#64748b;font-size:14px">OpenAI-compatible endpoints provided by autoclawpi</p>
+<div style="margin-bottom:22px">
+  <h1 class="page-title">接口文档</h1>
+  <p class="page-sub">autoclawpi 提供的 OpenAI 兼容接口</p>
 </div>
 
-<div class="glass" style="padding:20px;margin-bottom:16px">
-  <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-globe" style="color:#818cf8"></i> Base URL
+<div class="glass" style="margin-bottom:14px">
+  <h3 style="font-size:15px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px">
+    <i class="fas fa-globe" style="color:#818cf8"></i> 接口地址
   </h3>
-  <div style="background:rgba(0,0,0,0.3);padding:12px 16px;border-radius:10px;font-family:mono;font-size:13px;color:#60a5fa">
-    http://localhost:8787
+  <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:12px 14px;border-radius:10px;font-size:13px;color:#60a5fa;white-space:nowrap">
+    http://localhost:8899
   </div>
-  <div style="margin-top:8px;font-size:12px;color:#64748b">Replace <code style="color:#94a3b8">localhost:8787</code> with your server address.</div>
+  <div style="margin-top:8px;font-size:12px;color:#64748b">本地调试时把地址换成 <code class="mono" style="color:#94a3b8">http://127.0.0.1:8899</code>。</div>
 </div>
 
-<div class="glass" style="padding:20px;margin-bottom:16px">
+<div class="glass" style="margin-bottom:14px">
   <h3 style="font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-list" style="color:#818cf8"></i> Available Models
+    <i class="fas fa-list" style="color:#818cf8"></i> 可用模型
   </h3>
   <div style="display:flex;flex-wrap:wrap;gap:6px">
     {{range .Models}}
     <span class="badge badge-info"><i class="fas fa-robot"></i> {{.}}</span>
     {{else}}
-    <span style="color:#64748b;font-size:13px">No models loaded</span>
+    <span style="color:#64748b;font-size:13px">没有加载到模型</span>
     {{end}}
   </div>
 </div>
 
-<div class="glass" style="padding:20px;margin-bottom:16px">
+<div class="glass" style="margin-bottom:14px">
   <h3 style="font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-exchange-alt" style="color:#818cf8"></i> Endpoints
+    <i class="fas fa-exchange-alt" style="color:#818cf8"></i> 接口列表
   </h3>
-  <div style="display:grid;gap:16px">
-    <div style="background:rgba(0,0,0,0.2);border-radius:12px;padding:16px">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+  <div class="grid-1">
+    <div style="background:rgba(0,0,0,0.2);border-radius:12px;padding:14px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
         <span class="badge badge-success" style="font-size:10px">GET</span>
-        <code style="font-size:13px;color:#e2e8f0">/v1/models</code>
+        <code class="mono" style="font-size:13px;color:#e2e8f0">/v1/models</code>
       </div>
-      <p style="font-size:12px;color:#64748b;margin-bottom:8px">List available models. No authentication required.</p>
-      <div style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-family:mono;font-size:12px;color:#60a5fa">
-        curl http://localhost:8787/v1/models
+      <p style="font-size:12px;color:#64748b;margin-bottom:8px">列出可用模型。需要携带 API Key。</p>
+      <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:nowrap">
+        curl http://localhost:8899/v1/models -H "Authorization: Bearer sk-..."
       </div>
     </div>
 
-    <div style="background:rgba(0,0,0,0.2);border-radius:12px;padding:16px">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+    <div style="background:rgba(0,0,0,0.2);border-radius:12px;padding:14px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <span class="badge badge-success" style="font-size:10px">GET</span>
+        <code class="mono" style="font-size:13px;color:#e2e8f0">/v1/models/{id}</code>
+      </div>
+      <p style="font-size:12px;color:#64748b">查询单个模型详情。</p>
+    </div>
+
+    <div style="background:rgba(0,0,0,0.2);border-radius:12px;padding:14px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
         <span class="badge badge-warning" style="font-size:10px">POST</span>
-        <code style="font-size:13px;color:#e2e8f0">/v1/chat/completions</code>
+        <code class="mono" style="font-size:13px;color:#e2e8f0">/v1/chat/completions</code>
       </div>
-      <p style="font-size:12px;color:#64748b;margin-bottom:8px">Send a chat completion request. OpenAI-compatible format.</p>
-      <div style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-family:mono;font-size:12px;color:#60a5fa">
-        curl -X POST http://localhost:8787/v1/chat/completions \<br>
-        &nbsp;&nbsp;-H "Content-Type: application/json" \<br>
-        &nbsp;&nbsp;-d '{"model":"glm-5-turbo","messages":[{"role":"user","content":"halo"}]}'
-      </div>
+      <p style="font-size:12px;color:#64748b;margin-bottom:8px">发起对话请求，兼容 OpenAI 格式，支持流式。</p>
+      <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:pre">
+curl http://localhost:8899/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-..." \
+  -d '{"model":"glm-5-turbo","messages":[{"role":"user","content":"你好"}]}'</div>
     </div>
   </div>
 </div>
 
-<div class="glass" style="padding:20px;margin-bottom:16px">
+<div class="glass" style="margin-bottom:14px">
   <h3 style="font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-calendar-check" style="color:#818cf8"></i> Check-In (international)
+    <i class="fas fa-calendar-check" style="color:#818cf8"></i> 签到（国际版）
   </h3>
-  <p style="font-size:12px;color:#64748b;margin-bottom:8px">
-    Panel: <code>/checkin</code> — click "Check-In All" menjalankan urutan penuh per akun:
-    <code>user-info</code> → <code>task-list</code>/<code>task-complete(daily_signin)</code> →
-    <code>checkin/card</code> → <code>checkin/claim</code> → ledger opsional.
+  <p style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.8">
+    面板入口：<code class="mono">/checkin</code>，点「一键签到」会为每个账号依次执行完整流程：
+    <code class="mono">user-info</code> → <code class="mono">task-list</code> / <code class="mono">task-complete(daily_signin)</code> →
+    <code class="mono">checkin/card</code> → <code class="mono">checkin/claim</code> → 可选的账本复核。
   </p>
-  <div style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-family:mono;font-size:12px;color:#60a5fa">
-    autoclawpi checkin<br>
-    autoclawpi checkin --account 1 --ledger
-  </div>
+  <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:pre">
+autoclawpi checkin
+autoclawpi checkin --account 1 --ledger</div>
 </div>
 
-<div class="glass" style="padding:20px;margin-bottom:16px">
+<div class="glass" style="margin-bottom:14px">
   <h3 style="font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-cog" style="color:#818cf8"></i> Parameters
+    <i class="fas fa-cog" style="color:#818cf8"></i> 请求参数
   </h3>
-  <div style="overflow-x:auto">
-    <table style="width:100%;font-size:13px;border-collapse:collapse">
+  <div class="scroll-x">
+    <table style="width:100%;font-size:13px;border-collapse:collapse;min-width:480px">
       <tr style="border-bottom:1px solid rgba(255,255,255,0.06)">
-        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">Parameter</th>
-        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">Type</th>
-        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">Description</th>
+        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">参数</th>
+        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">类型</th>
+        <th style="text-align:left;padding:10px 12px;color:#64748b;font-weight:600">说明</th>
       </tr>
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04)">
-        <td style="padding:10px 12px"><code>model</code></td>
+        <td style="padding:10px 12px"><code class="mono">model</code></td>
         <td style="padding:10px 12px;color:#94a3b8">string</td>
-        <td style="padding:10px 12px;color:#64748b">Model ID (e.g., glm-5-turbo, glm-5.3, deepseek-v4-pro)</td>
+        <td style="padding:10px 12px;color:#64748b">模型 ID，如 glm-5-turbo、glm-5.3、deepseek-v4-pro</td>
       </tr>
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04)">
-        <td style="padding:10px 12px"><code>messages</code></td>
+        <td style="padding:10px 12px"><code class="mono">messages</code></td>
         <td style="padding:10px 12px;color:#94a3b8">array</td>
-        <td style="padding:10px 12px;color:#64748b">Chat messages [{role, content}]</td>
+        <td style="padding:10px 12px;color:#64748b">对话消息 [{role, content}]</td>
       </tr>
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04)">
-        <td style="padding:10px 12px"><code>stream</code></td>
+        <td style="padding:10px 12px"><code class="mono">stream</code></td>
         <td style="padding:10px 12px;color:#94a3b8">bool</td>
-        <td style="padding:10px 12px;color:#64748b">Enable SSE streaming (default: false)</td>
+        <td style="padding:10px 12px;color:#64748b">是否开启 SSE 流式输出，默认 false</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px"><code>max_tokens</code></td>
+        <td style="padding:10px 12px"><code class="mono">max_tokens</code></td>
         <td style="padding:10px 12px;color:#94a3b8">int</td>
-        <td style="padding:10px 12px;color:#64748b">Maximum tokens in response</td>
+        <td style="padding:10px 12px;color:#64748b">回复的最大 Token 数</td>
       </tr>
     </table>
   </div>
 </div>
 
-<div class="glass" style="padding:20px">
+<div class="glass">
   <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px">
-    <i class="fas fa-shield-alt" style="color:#818cf8"></i> Authentication
+    <i class="fas fa-shield-alt" style="color:#818cf8"></i> 鉴权方式
   </h3>
-  <p style="font-size:12px;color:#64748b;margin-bottom:8px">If an API key is configured in Settings, include it as a header:</p>
-  <div style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-family:mono;font-size:12px;color:#60a5fa">
-    curl -H "Authorization: Bearer sk-your-key-here" http://localhost:8787/v1/models
-  </div>
+  <p style="font-size:12px;color:#64748b;margin-bottom:10px">配置了 API Key 后，以下两种请求头任选其一：</p>
+  <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:pre">
+Authorization: Bearer sk-your-key-here
+x-api-key: sk-your-key-here</div>
 </div>
 {{end}}
