@@ -1,0 +1,48 @@
+package db
+
+import (
+	"time"
+
+	"github.com/hirotomasato/autoclawpi/internal/checkin"
+)
+
+// RecordCheckinResult mencatat hasil check-in (dua set: daily_signin & checkin_card)
+// ke checkin_log dan menambah poin akun bila ada credit.
+// Aturan penting: hasil failed tidak boleh menimpa sukses hari yang sama.
+func RecordCheckinResult(accountID int64, deviceID string, res checkin.Result) {
+	date := time.Now().UTC().Format("2006-01-02")
+	if res.Task != nil {
+		recordPart(accountID, date, "daily_signin", deviceID, res.Task)
+	}
+	if res.Card != nil {
+		recordPart(accountID, date, "checkin_card", deviceID, res.Card)
+	}
+	if (res.Outcome == "claimed" || res.Outcome == "done") && res.Credit > 0 {
+		if a, err := GetAccount(accountID); err == nil && a != nil {
+			_ = UpdatePoints(accountID, a.Points+res.Credit)
+		}
+	}
+}
+
+func recordPart(accountID int64, date, taskID, deviceID string, p *checkin.Part) {
+	if p == nil {
+		return
+	}
+	if existing, _ := GetCheckinLog(accountID, date, taskID); existing != nil {
+		if existing.Status == "success" || existing.Status == "already" {
+			if p.Outcome != "claimed" && p.Outcome != "done" {
+				return
+			}
+		}
+	}
+	switch p.Outcome {
+	case "claimed":
+		_ = AddCheckinLog(accountID, date, taskID, p.Credit, "success", deviceID)
+	case "done":
+		_ = AddCheckinLog(accountID, date, taskID, p.Credit, "already", deviceID)
+	case "failed":
+		_ = AddCheckinLog(accountID, date, taskID, 0, "failed: "+p.Message, deviceID)
+	case "inactive", "ineligible":
+		_ = AddCheckinLog(accountID, date, taskID, 0, p.Outcome, deviceID)
+	}
+}

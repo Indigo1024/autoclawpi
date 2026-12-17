@@ -32,6 +32,7 @@ Pemakaian:
   autoclawpi login                 coba login OAuth via browser (butuh captcha solve)
   autoclawpi import                import token manual (stdin: access [refresh])
   autoclawpi refresh               perbarui access token via refresh token
+  autoclawpi checkin               jalankan check-in lengkap (user-info -> daily -> card -> claim)
   autoclawpi status                tampilkan status login (token disensor)
   autoclawpi logout                hapus kredensial tersimpan
   autoclawpi version               tampilkan versi
@@ -155,6 +156,7 @@ func cmdServe(args []string) error {
 	fmt.Printf("autoclawpi listen di http://%s\n", addr)
 	fmt.Printf("  API:  /v1/chat/completions, /v1/models\n")
 	fmt.Printf("  Panel: /, /accounts, /checkin, /settings\n")
+	fmt.Printf("  Checkin: enabled=%v domestic=%v\n", cfg.IsCheckinEnabled(), cfg.CheckinDomestic)
 	if *webPwd != "" {
 		fmt.Println("  Panel login: /login (password required)")
 	}

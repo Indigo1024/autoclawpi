@@ -2,7 +2,7 @@
 <div style="margin-bottom:24px;display:flex;align-items:center;justify-content:space-between">
   <div>
     <h1 style="font-size:22px;font-weight:700;margin-bottom:4px">Check-In</h1>
-    <p style="color:#64748b;font-size:14px">Daily check-in for all accounts</p>
+    <p style="color:#64748b;font-size:14px">Daily check-in + streak card for all accounts（国际版）</p>
   </div>
   <button class="btn btn-success" hx-post="/checkin/run" hx-target="#checkin-results" hx-indicator="#spinner">
     <i class="fas fa-check-double"></i> Check-In All
@@ -17,26 +17,47 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
         <div style="display:flex;align-items:center;gap:10px">
           <div style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#4f46e5,#7c3aed);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:700">
-            {{slice .AccountName 0 1}}
+            {{if .AccountName}}{{slice .AccountName 0 1}}{{else}}A{{end}}
           </div>
           <div>
             <div style="font-weight:600;font-size:14px">{{.AccountName}}</div>
-            <div style="font-size:12px;color:#64748b">Balance: {{.BalanceBefore}} → {{.BalanceAfter}} pts</div>
+            <div style="font-size:12px;color:#64748b">
+              Outcome: {{.Outcome}}{{if .Credit}} · +{{.Credit}} pts{{end}}{{if .Streak}} · 连续 {{.Streak}} 天{{end}}
+            </div>
           </div>
         </div>
-        <span class="badge {{if eq .Status "success"}}badge-success{{else}}badge-warning{{end}}">
-          <i class="fas {{if eq .Status "success"}}fa-check-circle{{else}}fa-info-circle{{end}}"></i>
-          {{.Status}}
+        <span class="badge {{if eq .Outcome "claimed"}}badge-success{{else if eq .Outcome "done"}}badge-info{{else if eq .Outcome "failed"}}badge-danger{{else}}badge-warning{{end}}">
+          <i class="fas {{if or (eq .Outcome "claimed") (eq .Outcome "done")}}fa-check-circle{{else if eq .Outcome "failed"}}fa-times-circle{{else}}fa-info-circle{{end}}"></i>
+          {{.Outcome}}
         </span>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        {{range .Tasks}}
-        <span class="badge {{if .Success}}badge-success{{else}}badge-info{{end}}">
-          <i class="fas {{if .Success}}fa-check{{else}}fa-minus{{end}}"></i>
-          {{.Name}} {{if .Points}}+{{.Points}}pts{{end}}
-        </span>
-        {{end}}
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+        <div style="background:rgba(0,0,0,.2);border-radius:10px;padding:10px 12px">
+          <div style="font-size:12px;color:#64748b;margin-bottom:4px"><i class="fas fa-calendar-day"></i> 每日签到 daily_signin</div>
+          {{if .Task}}
+          <div style="font-size:13px;color:#cbd5e1">
+            <span class="badge {{if eq .Task.Outcome "claimed"}}badge-success{{else if eq .Task.Outcome "done"}}badge-info{{else if eq .Task.Outcome "failed"}}badge-danger{{else}}badge-warning{{end}}">{{.Task.Outcome}}</span>
+            {{if .Task.Credit}}<span style="color:#34d399">+{{.Task.Credit}} pts</span>{{end}}
+          </div>
+          {{if .Task.Message}}<div style="font-size:12px;color:#94a3b8;margin-top:4px">{{.Task.Message}}</div>{{end}}
+          {{else}}<div style="font-size:12px;color:#64748b">—</div>{{end}}
+        </div>
+        <div style="background:rgba(0,0,0,.2);border-radius:10px;padding:10px 12px">
+          <div style="font-size:12px;color:#64748b;margin-bottom:4px"><i class="fas fa-fire"></i> 连续签到 checkin_card</div>
+          {{if .Card}}
+          <div style="font-size:13px;color:#cbd5e1">
+            <span class="badge {{if eq .Card.Outcome "claimed"}}badge-success{{else if eq .Card.Outcome "done"}}badge-info{{else if eq .Card.Outcome "failed"}}badge-danger{{else}}badge-warning{{end}}">{{.Card.Outcome}}</span>
+            {{if .Card.Credit}}<span style="color:#34d399">+{{.Card.Credit}} pts</span>{{end}}
+            {{if .Card.Streak}}<span style="color:#818cf8">· 连签 {{.Card.Streak}} 天</span>{{end}}
+          </div>
+          {{if .Card.Message}}<div style="font-size:12px;color:#94a3b8;margin-top:4px">{{.Card.Message}}</div>{{end}}
+          {{else}}<div style="font-size:12px;color:#64748b">—</div>{{end}}
+        </div>
       </div>
+
+      {{if .Message}}<div style="font-size:12px;color:#94a3b8;margin-top:8px">{{.Message}}</div>{{end}}
+      {{if not .UserInfo}}<div style="font-size:12px;color:#fbbf24;margin-top:4px"><i class="fas fa-exclamation-triangle"></i> 活动奖励未触发（user-info 未上报）</div>{{end}}
     </div>
     {{end}}
   </div>
@@ -44,7 +65,7 @@
   <div class="card" style="padding:40px;text-align:center">
     <i class="fas fa-calendar-check" style="font-size:48px;color:#2a2a32;margin-bottom:16px"></i>
     <div style="font-size:16px;font-weight:600;margin-bottom:8px">Daily Check-In</div>
-    <p style="color:#64748b;font-size:14px">Click "Check-In All" to claim daily rewards for all accounts</p>
+    <p style="color:#64748b;font-size:14px">Click "Check-In All" to run: user-info → daily task → streak card → claim</p>
   </div>
   {{end}}
 </div>
@@ -53,24 +74,4 @@
   <i class="fas fa-spinner fa-spin" style="color:#818cf8;font-size:24px"></i>
   <div style="color:#64748b;font-size:13px;margin-top:8px">Checking in...</div>
 </div>
-
-{{if .History}}
-<div style="margin-top:32px">
-  <h2 style="font-size:16px;font-weight:600;margin-bottom:12px">History</h2>
-  <div style="display:grid;gap:8px">
-    {{range .History}}
-    <div class="card" style="padding:12px;display:flex;align-items:center;justify-content:space-between">
-      <div style="display:flex;align-items:center;gap:10px">
-        <i class="fas {{if eq .Status "success"}}fa-check-circle{{else}}fa-times-circle{{end}}" style="color:{{if eq .Status "success"}}#34d399{{else}}#f87171{{end}}"></i>
-        <div>
-          <div style="font-size:13px;font-weight:500">{{.TaskID}}</div>
-          <div style="font-size:11px;color:#64748b">{{.Date}}</div>
-        </div>
-      </div>
-      <span style="font-size:13px;font-weight:600;color:#fbbf24">{{if gt .Points 0}}+{{end}}{{.Points}} pts</span>
-    </div>
-    {{end}}
-  </div>
-</div>
-{{end}}
 {{end}}

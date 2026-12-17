@@ -7,30 +7,26 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
+	"github.com/hirotomasato/autoclawpi/internal/checkin"
+	"github.com/hirotomasato/autoclawpi/internal/client"
 	"github.com/hirotomasato/autoclawpi/internal/db"
 	"github.com/hirotomasato/autoclawpi/internal/sign"
 )
 
-// task yang bisa di-check-in
-var checkinTasks = []struct {
-	ID     string
-	Points int
-}{
-	{"daily_signin", 400},
-	{"daily_inspiration_center", 200},
-	{"newbie_cloud_lobster", 500},
-	{"newbie_local_lobster", 500},
-}
-
+// cmdCheckin menjalankan alur check-in lengkap (magpie-style) untuk semua akun.
 func cmdCheckin(args []string) error {
 	fs := flag.NewFlagSet("checkin", flag.ExitOnError)
 	accountID := fs.Int64("account", 0, "ID akun (0 = semua akun)")
-	dryRun := fs.Bool("dry-run", false, "cek tanpa klaim")
+	dryRun := fs.Bool("dry-run", false, "tampilkan rencana tanpa klaim")
+	ledger := fs.Bool("ledger", true, "verifikasi ledger setelah check-in")
 	fs.Parse(args)
 
+	cfg, cl := loadAll()
+	if !cfg.IsCheckinEnabled() {
+		return fmt.Errorf("fitur check-in dinonaktifkan (checkin_enabled=false)")
+	}
 	accounts, err := db.ListAccounts()
 	if err != nil {
 		return err
@@ -39,7 +35,7 @@ func cmdCheckin(args []string) error {
 		return fmt.Errorf("tidak ada akun, login dulu")
 	}
 
-	today := time.Now().UTC().Format("2006-01-02")
+	runner := checkin.New(cl)
 	anyClaimed := false
 
 	for _, a := range accounts {
@@ -55,61 +51,107 @@ func cmdCheckin(args []string) error {
 			fmt.Println("  SKIP: token kosong")
 			continue
 		}
-
-		// fetch saldo sebelum check-in
-		balance, _ := fetchBalance(a.AccessToken)
-		fmt.Printf("  Saldo: %d pts\n", balance)
-
-		for _, task := range checkinTasks {
-			// cek apakah udah check-in hari ini
-			existing, _ := db.GetCheckinLog(a.ID, today, task.ID)
-			if existing != nil {
-				fmt.Printf("  %s: sudah (%d pts)\n", task.ID, existing.Points)
-				continue
-			}
-
-			if *dryRun {
-				fmt.Printf("  %s: akan klaim %d pts\n", task.ID, task.Points)
-				continue
-			}
-
-			// klaim
-			points, err := claimTask(a, task.ID)
-			if err != nil {
-				fmt.Printf("  %s: GAGAL — %v\n", task.ID, err)
-				db.AddCheckinLog(a.ID, today, task.ID, 0, "failed:"+err.Error(), a.DeviceID)
-				continue
-			}
-
-			fmt.Printf("  %s: ✅ %d pts\n", task.ID, points)
-			db.AddCheckinLog(a.ID, today, task.ID, points, "success", a.DeviceID)
-			anyClaimed = true
+		if *dryRun {
+			fmt.Printf("  akan: user-info -> task-list/task-complete(daily_signin) -> checkin/card -> claim\n")
+			continue
 		}
 
-		// fetch saldo setelah check-in (update)
-		if !*dryRun {
-			newBalance, _ := fetchBalance(a.AccessToken)
-			if newBalance > balance {
-				db.UpdatePoints(a.ID, newBalance)
-			}
-			fmt.Printf("  Saldo akhir: %d pts\n", newBalance)
+		acc := checkin.Account{ID: a.ID, Name: a.Name, AccessToken: a.AccessToken, DeviceID: a.DeviceID}
+		acct := a // salinan untuk closure refresh
+		res := runner.Run(context.Background(), acc, checkin.Opts{
+			DoLedger: *ledger,
+			Retries:  1,
+			Refresh:  func(ctx context.Context) (string, error) { return refreshAccountToken(cl, &acct) },
+		})
+
+		printPart("每日签到", res.Task)
+		printPart("连续签到", res.Card)
+		fmt.Printf("  -> outcome=%s credit=%d streak=%d\n", res.Outcome, res.Credit, res.Streak)
+		if res.Message != "" {
+			fmt.Printf("  note: %s\n", res.Message)
+		}
+		if res.Balance != nil {
+			fmt.Printf("  ledger today credit: %d pts\n", res.Balance.After)
+		}
+		if res.Refreshed {
+			fmt.Println("  token di-refresh karena 401/403")
+		}
+
+		// catat ke DB (tidak menimpa sukses hari ini)
+		db.RecordCheckinResult(a.ID, a.DeviceID, res)
+		if res.Outcome == "claimed" {
+			anyClaimed = true
 		}
 	}
 
 	if !anyClaimed && !*dryRun {
-		fmt.Println("\nsemua task udah di-claim hari ini")
+		fmt.Println("\n semua task udah di-claim hari ini / tidak ada yang baru")
 	}
 	return nil
 }
 
-// fetchBalance mengambil saldo dari server.
+func printPart(label string, p *checkin.Part) {
+	if p == nil {
+		return
+	}
+	icon := map[string]string{"claimed": "✅", "done": "✓", "inactive": "–", "ineligible": "–", "failed": "✗"}[p.Outcome]
+	if icon == "" {
+		icon = "?"
+	}
+	msg := p.Message
+	if msg == "" {
+		msg = p.Outcome
+	}
+	fmt.Printf("  %s %s: %s\n", icon, label, msg)
+}
+
+// refreshAccountToken me-refresh access token akun lalu menyimpannya kembali.
+func refreshAccountToken(cl *client.Client, a *db.Account) (string, error) {
+	if a.RefreshToken == "" {
+		return "", fmt.Errorf("tidak ada refresh token")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := cl.Refresh(ctx, a.RefreshToken)
+	if err != nil {
+		return "", err
+	}
+	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
+		return "", fmt.Errorf("refresh gagal code=%d msg=%s", out.Code, out.Msg)
+	}
+	a.AccessToken = out.Data.AccessToken
+	if out.Data.RefreshToken != "" {
+		a.RefreshToken = out.Data.RefreshToken
+	}
+	if err := db.UpdateAccount(a); err != nil {
+		return a.AccessToken, nil
+	}
+	return a.AccessToken, nil
+}
+
+// fetchBalance mengambil saldo poin terkini dari wallet-instances upstream.
 func fetchBalance(token string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	hdrs := commonHeaders(token)
-	req, _ := http.NewRequestWithContext(ctx, "GET",
+	ts := fmt.Sprintf("%d", time.Now().Unix())
+	hdr := map[string]string{
+		"authorization":    token,
+		"X-Lang":           "en",
+		"X-Product":        "autoclaw",
+		"X-Version":        "1.17.9",
+		"X-Tm":             "linux",
+		"X-Client-Type":    "pc",
+		"X-Auth-Appid":     "100003",
+		"X-Auth-TimeStamp": ts,
+		"X-Auth-Sign":      sign.Sign(time.Now().Unix()),
+		"X-Trace-Id":       sign.UUID(),
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET",
 		"https://autoglm-api.autoglm.ai/agent-assetmgr/api/v1/wallet-instances?biz_app_id=autoclaw", nil)
-	for k, v := range hdrs {
+	if err != nil {
+		return 0, err
+	}
+	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
 	resp, err := http.DefaultClient.Do(req)
@@ -128,63 +170,4 @@ func fetchBalance(token string) (int, error) {
 		return r.Data.TotalBalance, nil
 	}
 	return 0, nil
-}
-
-// claimTask mengirim POST task-complete dan mengembalikan points.
-func claimTask(a db.Account, taskID string) (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	hdrs := commonHeaders(a.AccessToken)
-	body := fmt.Sprintf(`{"task_id":"%s"}`, taskID)
-
-	req, err := http.NewRequestWithContext(ctx, "POST",
-		"https://autoglm-api.autoglm.ai/autoclaw-proxy/proxy/autoclaw-task-complete",
-		strings.NewReader(body))
-	if err != nil {
-		return 0, err
-	}
-	for k, v := range hdrs {
-		req.Header.Set(k, v)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	var result struct {
-		Data *struct {
-			Success         bool   `json:"success"`
-			AlreadyComplete bool   `json:"already_completed"`
-			RewardPoints    int    `json:"reward_points"`
-			TaskID          string `json:"task_id"`
-		} `json:"data"`
-	}
-	json.Unmarshal(b, &result)
-
-	if result.Data == nil {
-		return 0, fmt.Errorf("response: %s", string(b))
-	}
-	if result.Data.AlreadyComplete {
-		return 0, nil // udah check-in, catat aja
-	}
-	if !result.Data.Success {
-		return 0, fmt.Errorf("server: success=false")
-	}
-	return result.Data.RewardPoints, nil
-}
-
-// commonHeaders membangun header yang sama kayak app asli (commonHeaders).
-func commonHeaders(token string) map[string]string {
-	ts := time.Now().Unix()
-	h := sign.HeadersAt(ts)
-	h["X-Lang"] = "en"
-	h["X-Client-Type"] = "pc"
-	h["authorization"] = token // lowercase!
-	delete(h, "Accept")        // gak di commonHeaders
-	return h
 }

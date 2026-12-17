@@ -23,6 +23,18 @@ type Config struct {
 	RateLimitPerSec float64 `json:"rate_limit_per_sec,omitempty"`
 	// RateLimitBurst adalah kapasitas burst token bucket.
 	RateLimitBurst int `json:"rate_limit_burst,omitempty"`
+	// CheckinEnabled mengaktifkan fitur check-in (default true).
+	CheckinEnabled *bool `json:"checkin_enabled,omitempty"`
+	// CheckinDomestic mengaktifkan host domestik (default false; khusus internasional).
+	CheckinDomestic bool `json:"checkin_domestic,omitempty"`
+}
+
+// IsCheckinEnabled mengembalikan status check-in (default true).
+func (c *Config) IsCheckinEnabled() bool {
+	if c.CheckinEnabled == nil {
+		return true
+	}
+	return *c.CheckinEnabled
 }
 
 // Defaults mengisi nilai kosong dengan default yang aman.

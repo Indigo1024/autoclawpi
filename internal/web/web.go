@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hirotomasato/autoclawpi/internal/checkin"
 	"github.com/hirotomasato/autoclawpi/internal/client"
 	"github.com/hirotomasato/autoclawpi/internal/db"
 	"github.com/hirotomasato/autoclawpi/internal/sign"
@@ -677,65 +678,27 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCheckinRun(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := db.ListAccounts()
-	type taskResult struct {
-		Name    string `json:"name"`
-		Points  int    `json:"points"`
-		Success bool   `json:"success"`
-		Status  string `json:"status"`
-	}
-	type accountResult struct {
-		AccountName   string       `json:"account_name"`
-		Status        string       `json:"status"`
-		BalanceBefore int          `json:"balance_before"`
-		BalanceAfter  int          `json:"balance_after"`
-		Tasks         []taskResult `json:"tasks"`
-	}
-	var results []accountResult
-	today := time.Now().UTC().Format("2006-01-02")
-	tasks := []struct{ ID, Name string }{
-		{"daily_signin", "Daily Check-In"},
-		{"daily_inspiration_center", "Inspiration Hub"},
-		{"newbie_cloud_lobster", "Cloud Lobster"},
-		{"newbie_local_lobster", "Local Lobster"},
-	}
-
+	runner := checkin.New(s.cl)
+	results := make([]checkin.Result, 0, len(accounts))
 	for _, a := range accounts {
 		if !a.Active {
 			continue
 		}
-		ar := accountResult{
-			AccountName:   ifEmpty(a.Name, fmt.Sprintf("Account #%d", a.ID)),
-			BalanceBefore: a.Points,
-			Status:        "success",
-		}
-		for _, t := range tasks {
-			existing, _ := db.GetCheckinLog(a.ID, today, t.ID)
-			if existing != nil {
-				ar.Tasks = append(ar.Tasks, taskResult{Name: t.Name, Points: existing.Points, Success: true, Status: "already"})
-				continue
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-			points, alreadyDone, err := s.cl.ClaimTask(ctx, a.AccessToken, t.ID)
-			cancel()
-			if err != nil {
-				ar.Tasks = append(ar.Tasks, taskResult{Name: t.Name, Points: 0, Success: false, Status: "failed: " + err.Error()})
-				db.AddCheckinLog(a.ID, today, t.ID, 0, "failed: "+err.Error(), a.DeviceID)
-				continue
-			}
-			if alreadyDone {
-				ar.Tasks = append(ar.Tasks, taskResult{Name: t.Name, Points: 0, Success: true, Status: "already"})
-				db.AddCheckinLog(a.ID, today, t.ID, 0, "already", a.DeviceID)
-				continue
-			}
-			ar.Tasks = append(ar.Tasks, taskResult{Name: t.Name, Points: points, Success: true, Status: "claimed"})
-			db.AddCheckinLog(a.ID, today, t.ID, points, "success", a.DeviceID)
-			db.UpdatePoints(a.ID, a.Points+points)
-			ar.BalanceAfter += points
-		}
-		if ar.BalanceAfter == 0 {
-			ar.BalanceAfter = ar.BalanceBefore
-		}
-		results = append(results, ar)
+		acc := checkin.Account{ID: a.ID, Name: a.Name, AccessToken: a.AccessToken, DeviceID: a.DeviceID}
+		acct := a
+		res := runner.Run(r.Context(), acc, checkin.Opts{
+			DoLedger: false,
+			Retries:  1,
+			Refresh: func(ctx context.Context) (string, error) {
+				if err := s.refreshTokenAPI(&acct); err != nil {
+					return "", err
+				}
+				_ = db.UpdateAccount(&acct)
+				return acct.AccessToken, nil
+			},
+		})
+		results = append(results, res)
+		db.RecordCheckinResult(a.ID, a.DeviceID, res)
 	}
 	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
 		"Results": results,
