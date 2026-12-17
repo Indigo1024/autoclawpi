@@ -117,6 +117,31 @@ print(r.choices[0].message.content)
 "
 ```
 
+### 面板内国际版 OAuth 登录
+
+账号页点「国际版登录 / 加号」（`/accounts/login`）即可在面板里完成加号，无需先在 z.ai 注册：
+
+```
+选择方式（z.ai / Google）
+  → 阿里云滑块验证（ali_captcha_verify_param）
+  → POST /userapi/overseasv1/{vendor}-oauth-url（带 navigate_uri + 回执）
+  → 浏览器打开授权页 → 302 回 http://localhost:<端口>/auth/callback-{vendor}
+  → POST /userapi/overseasv1/{vendor}-oauth-login（code + state + 同一个 navigate_uri）
+  → 账号入库（access/refresh token、user_id、device_id）+ 抓余额
+```
+
+- 回调端口按官方白名单依次探测：`18432 / 19654 / 19723 / 53699`
+- `device_id` 全链路复用同一个（oauth-url / oauth-login / refresh），refresh 优先取 refresh token JWT 里的 `device_id`
+- 失败原因直接显示在页面上：滑块校验失败、code 过期需重新登录、回调超时、端口全被占用等
+- 手动导入 Token（`/accounts/import`）保留作为备用，没有国内短信链路
+
+#### 服务器没有桌面浏览器时
+
+回调只能落在发起登录那台机器的 `localhost` 上。面板部署在远程服务器时有两种做法：
+
+1. **SSH 隧道**（推荐）：在本机执行 `ssh -L 18432:127.0.0.1:18432 root@<服务器>`，然后在面板发起登录，回调会经隧道回到服务器上的临时监听端口。
+2. **粘贴回调地址**：不改网络也行。授权后浏览器会停在打不开的 `http://localhost:18432/auth/callback-…?code=…&state=…`，把地址栏整条地址复制，粘到登录页的「回调连不上？点这里粘贴回调地址」里提交即可。
+
 ### Web Panel Routes
 
 | Route | Description |
@@ -124,7 +149,7 @@ print(r.choices[0].message.content)
 | `/` | Dashboard with stats |
 | `/accounts` | Account management |
 | `/accounts/{id}` | Account detail + claim 100M |
-| `/accounts/login` | OAuth login |
+| `/accounts/login` | 国际版 OAuth 登录（面板内滑块 + 授权 + 自动入库） |
 | `/accounts/import` | Import token manually |
 | `/checkin` | Daily check-in |
 | `/logs` | API request logs |
@@ -149,6 +174,7 @@ autoclawpi
 │   ├── config/           # Configuration loading (rate limit, ports, etc.)
 │   ├── db/               # SQLite database layer (accounts, logs, config)
 │   ├── server/           # OpenAI-compatible proxy + token bucket rate limiter
+│   ├── oauth/            # 国际版 OAuth 登录流程（滑块 → 授权 → 本地回调 → 换 token）
 │   ├── sign/             # X-Auth signature generation (md5-based)
 │   ├── store/            # Credential storage (AES-GCM encrypted)
 │   └── web/              # Web management panel

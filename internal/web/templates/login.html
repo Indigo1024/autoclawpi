@@ -1,107 +1,297 @@
 {{define "content"}}
-<div style="margin-bottom:20px">
-  <h1 class="page-title">OAuth 登录</h1>
-  <p class="page-sub">通过 OAuth 添加新的 AutoClaw 账号</p>
+<div class="row" style="margin-bottom:18px;align-items:flex-start">
+  <div>
+    <h1 class="page-title">国际版 OAuth 登录</h1>
+    <p class="page-sub">Google / z.ai 授权，成功后账号自动入库</p>
+  </div>
+  <a href="/accounts" class="btn btn-ghost" style="font-size:12px;padding:8px 12px"><i class="fas fa-arrow-left"></i>返回账号</a>
 </div>
 
-<div class="card" style="padding:20px;max-width:520px">
-  {{if .Step}}
-  <div style="display:flex;gap:8px;margin-bottom:20px;align-items:center">
-    <div style="background:#4f46e5;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">1</div>
-    <div style="font-size:13px;font-weight:500">完成验证</div>
-    <div style="flex:1;border-top:1px dashed #2a2a32"></div>
-    <div style="background:{{if .StepDone}}#4f46e5{{else}}#2a2a32{{end}};color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">2</div>
-    <div style="font-size:13px;font-weight:500;color:{{if .StepDone}}#e2e8f0{{else}}#64748b{{end}}">登录 AutoClaw</div>
+<div class="glass" style="max-width:640px;padding:20px">
+  <div id="step-bar" style="display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap"></div>
+
+  <div id="msg" style="font-size:13px;padding:10px 12px;border-radius:10px;margin-bottom:14px;display:none"></div>
+
+  <div id="stage-pick">
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:10px">选择登录方式</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-primary" style="flex:1;min-width:150px;padding:12px" onclick="beginLogin('zai')">
+        <i class="fas fa-bolt"></i> z.ai 账号登录
+      </button>
+      <button class="btn btn-ghost" style="flex:1;min-width:150px;padding:12px" onclick="beginLogin('google')">
+        <i class="fab fa-google"></i> Google 登录
+      </button>
+    </div>
+    <div style="font-size:12px;color:#64748b;margin-top:14px;line-height:1.8">
+      需要先在面板外的浏览器完成滑块验证与授权；授权回调落在本机白名单端口
+      <code class="mono">localhost:18432</code>（被占用时顺延到 19654 / 19723 / 53699）。
+      <a href="/accounts/import" style="color:#818cf8">没有浏览器？改用手动导入 Token</a>
+    </div>
   </div>
-  {{end}}
 
-  {{if .Error}}
-  <div style="background:#991b1b20;color:#f87171;padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:16px">
-    <i class="fas fa-exclamation-circle"></i> {{.Error}}
+  <div id="stage-captcha" style="display:none">
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:10px">第一步：完成安全验证（阿里云滑块）</div>
+    <div id="captcha-zone" style="min-height:70px;display:flex;justify-content:center;margin:10px 0"></div>
+    <button id="captcha-btn" class="btn btn-primary" style="width:100%;padding:12px" disabled>
+      <i class="fas fa-shield-halved"></i> 加载验证组件…
+    </button>
+    <div id="captcha-status" style="font-size:12px;color:#64748b;margin-top:10px;text-align:center"></div>
   </div>
-  {{end}}
 
-  {{if eq .Flow "captcha"}}
-  <div id="captcha-zone" style="min-height:80px;margin:16px 0;display:flex;justify-content:center"></div>
-  <button id="captcha-btn" class="btn btn-primary" style="width:100%" disabled>
-    <i class="fas fa-spinner fa-spin"></i> 加载中…
-  </button>
-  <div id="status" style="font-size:13px;color:#64748b;margin-top:12px;text-align:center"></div>
+  <div id="stage-authorize" style="display:none">
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:10px">第二步：在新窗口完成授权</div>
+    <div style="background:rgba(0,0,0,.25);border-radius:10px;padding:14px;font-size:13px;color:#cbd5e1;line-height:1.8">
+      授权页已就绪。<a id="auth-link" href="#" target="_blank" rel="noopener" style="color:#818cf8;font-weight:600">点此打开授权页</a>
+      （弹窗被拦时点这里）。完成后会自动回来，页面会显示结果。
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn btn-ghost" style="padding:9px 14px" onclick="cancelLogin()"><i class="fas fa-times"></i>取消登录</button>
+      <span style="font-size:12px;color:#64748b;align-self:center">等待回调中…（最长 5 分钟）</span>
+    </div>
 
-  <script>
-  window.AliyunCaptchaConfig = {region: "ga", prefix: "{{.Prefix}}"};
-  </script>
-  <script src="https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js"></script>
-  <script>
+    <details style="margin-top:14px;font-size:12px;color:#64748b">
+      <summary style="cursor:pointer;color:#64748b">回调连不上（服务器没有本地浏览器 / 没开 SSH 隧道）？点这里粘贴回调地址</summary>
+      <div style="margin-top:10px;line-height:1.8">
+        授权后浏览器会被带到 <code class="mono">http://localhost:端口/auth/callback-…?code=…&amp;state=…</code>。
+        页面打不开没关系：把地址栏整条地址复制下来粘到下面即可继续。
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <input type="text" id="manual-url" placeholder="http://localhost:18432/auth/callback-zai?code=...&state=..." class="mono" style="flex:1;min-width:200px;font-size:11px;padding:8px 10px">
+        <button class="btn btn-primary" style="padding:8px 12px;font-size:12px" onclick="submitManualCallback()"><i class="fas fa-paper-plane"></i>提交回调</button>
+      </div>
+      <div id="manual-msg" style="margin-top:6px;font-size:12px"></div>
+    </details>
+  </div>
+
+  <div id="stage-done" style="display:none;text-align:center;padding:20px 0">
+    <div id="done-icon" style="font-size:46px;margin-bottom:12px"></div>
+    <div id="done-title" style="font-size:16px;font-weight:600;margin-bottom:8px"></div>
+    <p id="done-note" style="color:#64748b;font-size:13px;margin-bottom:18px"></p>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <a href="/accounts" class="btn btn-primary"><i class="fas fa-users"></i>查看账号</a>
+      <button class="btn btn-ghost" onclick="resetUI()"><i class="fas fa-rotate"></i>再登一个</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var state = {flow: '', timer: null, captchaInited: false};
+
+function showStage(name) {
+  ['pick','captcha','authorize','done'].forEach(function(s){
+    document.getElementById('stage-' + s).style.display = (s === name) ? '' : 'none';
+  });
+  renderSteps(name);
+}
+
+function renderSteps(active) {
+  var steps = [['pick','选择方式'],['captcha','安全验证'],['authorize','授权'],['done','完成']];
+  var html = '';
+  steps.forEach(function(it, i){
+    var on = it[0] === active;
+    var done = steps.findIndex(function(x){return x[0] === active;}) > i;
+    var c = on ? 'background:rgba(99,102,241,.16);color:#818cf8;border-color:rgba(99,102,241,.4)'
+              : done ? 'background:rgba(5,150,105,.14);color:#34d399;border-color:rgba(5,150,105,.35)'
+              : 'background:rgba(255,255,255,.03);color:#64748b;border-color:rgba(255,255,255,.07)';
+    html += '<span style="font-size:11px;font-weight:600;padding:4px 9px;border-radius:99px;border:1px solid;'+c+'">'+(i+1)+'. '+it[1]+'</span>';
+  });
+  document.getElementById('step-bar').innerHTML = html;
+}
+
+function showMsg(text, kind) {
+  var el = document.getElementById('msg');
+  if (!text) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.textContent = text;
+  if (kind === 'ok') { el.style.background = 'rgba(5,150,105,.12)'; el.style.color = '#34d399'; }
+  else if (kind === 'warn') { el.style.background = 'rgba(251,191,36,.1)'; el.style.color = '#fbbf24'; }
+  else { el.style.background = 'rgba(220,38,38,.1)'; el.style.color = '#f87171'; }
+}
+
+function stopPoll() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+
+function beginLogin(vendor) {
+  showMsg('');
+  stopPoll();
+  fetch('/accounts/login/begin', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({vendor: vendor})})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if (!d.ok) { showMsg(d.msg || '发起登录失败', 'err'); return; }
+      state.flow = d.vendor;
+      loadCaptchaConfig();
+    })
+    .catch(function(e){ showMsg('发起登录失败：' + e.message, 'err'); });
+}
+
+function loadCaptchaConfig() {
+  showStage('captcha');
+  document.getElementById('captcha-status').textContent = '正在获取安全验证配置…';
+  fetch('/accounts/login/captcha-config')
+    .then(function(r){ return r.json(); })
+    .then(function(cfg){
+      if (!cfg.enabled) {
+        document.getElementById('captcha-status').textContent = '当前无需安全验证，正在获取授权页…';
+        submitCaptcha('');
+        return;
+      }
+      window.AliyunCaptchaConfig = {region: cfg.region || 'ga', prefix: cfg.prefix || 'sq51tr'};
+      ensureCaptchaLib(function(ok){
+        if (!ok) { document.getElementById('captcha-status').textContent = '验证组件加载失败（网络被拦），请刷新重试'; return; }
+        initWithCaptcha(cfg.scene_id || '');
+      });
+    })
+    .catch(function(e){ document.getElementById('captcha-status').textContent = '获取配置失败：' + e.message; });
+}
+
+function ensureCaptchaLib(cb) {
+  if (window.initAliyunCaptcha) { cb(true); return; }
+  var s = document.createElement('script');
+  s.src = 'https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js';
+  s.async = true;
+  s.onload = function(){ cb(typeof window.initAliyunCaptcha === 'function'); };
+  s.onerror = function(){ cb(false); };
+  document.head.appendChild(s);
+  setTimeout(function(){ cb(typeof window.initAliyunCaptcha === 'function'); }, 10000);
+}
+
+var hiddenTriggerId = '__acpiHiddenTrigger';
+function ensureHiddenTrigger() {
+  if (document.getElementById(hiddenTriggerId)) return;
+  var b = document.createElement('button');
+  b.id = hiddenTriggerId; b.type = 'button'; b.tabIndex = -1; b.setAttribute('aria-hidden','true');
+  b.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
+  document.body.appendChild(b);
+}
+
+function initWithCaptcha(sceneId) {
+  ensureHiddenTrigger();
   var btn = document.getElementById('captcha-btn');
-  var status = document.getElementById('status');
-  var scene = "{{.SceneID}}";
+  var status = document.getElementById('captcha-status');
+  status.textContent = '验证组件已就绪，正在弹出验证窗…';
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 等待滑块验证';
 
-  function init() {
-    if (typeof initAliyunCaptcha !== 'function') {
-      status.textContent = '正在加载验证组件…';
-      setTimeout(init, 500);
+  window.initAliyunCaptcha({
+    SceneId: sceneId,
+    mode: 'popup',
+    element: '#captcha-zone',
+    button: '#' + hiddenTriggerId,
+    captchaVerifyCallback: function(param) {
+      var receipt = typeof param === 'string' ? param
+        : (param && typeof param.captchaVerifyParam === 'string') ? param.captchaVerifyParam
+        : JSON.stringify(param || {});
+      status.textContent = '滑块验证通过 ✓ 正在获取授权页…';
+      submitCaptcha(receipt);
+      return {captchaResult: true};
+    },
+    onBizResultCallback: function(){},
+    getInstance: function(){},
+    slideStyle: {width: 320, height: 40},
+    language: 'cn',
+    onError: function(err) {
+      status.textContent = '安全验证出错：' + ((err && err.message) || '未知错误') + '，请点击按钮重试';
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-shield-halved"></i> 重新验证';
+    }
+  });
+  // 官方流程：初始化后等待组件就绪再触发，过快会弹空白框
+  setTimeout(function(){ var t = document.getElementById(hiddenTriggerId); if (t) t.click(); }, 2300);
+}
+
+function submitCaptcha(receipt) {
+  fetch('/accounts/login/captcha-result', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({verifyParam: receipt})
+  }).then(function(r){ return r.json(); })
+  .then(function(d){
+    if (!d.ok) {
+      showMsg(d.msg || '获取授权页失败', 'err');
+      var btn = document.getElementById('captcha-btn');
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-rotate"></i> 重新验证'; }
       return;
     }
-    status.textContent = '点击按钮开始验证';
-    btn.innerHTML = '<i class="fas fa-shield-alt"></i> 开始验证';
-    btn.disabled = false;
+    openAuthorize(d.url);
+  })
+  .catch(function(e){ showMsg('获取授权页失败：' + e.message, 'err'); });
+}
 
-    initAliyunCaptcha({
-      SceneId: scene,
-      mode: "popup",
-      element: "#captcha-zone",
-      button: "#captcha-btn",
-      language: "zh",
-      captchaVerifyCallback: function(param) {
-        status.textContent = '验证通过，正在跳转…';
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 跳转中…';
-        fetch('/accounts/login/captcha-result', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({verifyParam: param, provider: 'aliyun'})
-        }).then(function(r){return r.json()}).then(function(d){
-          if(d.ok && d.url) {
-            window.location.href = d.url;
-          } else {
-            status.textContent = '出错：' + (d.msg || '未知错误');
-            btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-shield-alt"></i> 重试';
-          }
-        });
-        return {captchaResult: true, bizResult: true};
-      },
-      slideStyle: {width: 320, height: 40},
-      onError: function(err) {
-        status.textContent = '出错：' + ((err && err.message) || '验证失败');
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-shield-alt"></i> 重试';
+function openAuthorize(url) {
+  showStage('authorize');
+  document.getElementById('auth-link').href = url;
+  window.open(url, '_blank', 'noopener');
+  startPoll();
+}
+
+function startPoll() {
+  stopPoll();
+  state.timer = setInterval(function(){
+    fetch('/accounts/login/status').then(function(r){ return r.json(); }).then(function(d){
+      if (d.status === 'success') {
+        stopPoll();
+        showDone(true, '登录成功', '账号已入库，可在账号列表与签到页直接使用。');
+      } else if (d.status === 'failed') {
+        stopPoll();
+        showDone(false, '登录失败', d.error || '未知错误');
+      } else if (d.status === 'cancelled') {
+        stopPoll();
+        showDone(false, '已取消登录', '本次登录流程已取消。');
+      } else if (d.status === 'exchanging') {
+        showMsg('已收到授权回调，正在换取 Token…', 'warn');
       }
-    });
+    }).catch(function(){ /* 网络抖动，下个周期再试 */ });
+  }, 1500);
+}
+
+function submitManualCallback() {
+  var url = document.getElementById('manual-url').value.trim();
+  var msgEl = document.getElementById('manual-msg');
+  if (!url) { msgEl.style.color = '#f87171'; msgEl.textContent = '请粘贴完整回调地址'; return; }
+  msgEl.style.color = '#64748b'; msgEl.textContent = '正在提交…';
+  fetch('/accounts/login/manual-callback', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({url: url})
+  }).then(function(r){ return r.json(); }).then(function(d){
+    if (!d.ok) { msgEl.style.color = '#f87171'; msgEl.textContent = d.msg || '提交失败'; return; }
+    msgEl.style.color = '#34d399'; msgEl.textContent = d.msg || '已接收';
+    startPoll();
+  }).catch(function(e){ msgEl.style.color = '#f87171'; msgEl.textContent = '提交失败：' + e.message; });
+}
+
+function showDone(ok, title, note) {
+  showStage('done');
+  document.getElementById('done-icon').innerHTML = ok
+    ? '<i class="fas fa-circle-check" style="color:#34d399"></i>'
+    : '<i class="fas fa-circle-xmark" style="color:#f87171"></i>';
+  document.getElementById('done-title').textContent = title;
+  document.getElementById('done-note').textContent = note;
+}
+
+function cancelLogin() {
+  stopPoll();
+  fetch('/accounts/login/cancel', {method:'POST'}).then(function(){ resetUI(); }).catch(function(){ resetUI(); });
+}
+
+function resetUI() {
+  stopPoll();
+  showMsg('');
+  showStage('pick');
+}
+
+// 若页面刷新时流程仍在进行，自动接续状态
+fetch('/accounts/login/status').then(function(r){ return r.json(); }).then(function(d){
+  if (d.status === 'waiting_authorize' && d.auth_url) {
+    document.getElementById('auth-link').href = d.auth_url;
+    showStage('authorize');
+    startPoll();
+  } else if (d.status === 'waiting_captcha') {
+    showStage('captcha');
+    loadCaptchaConfig();
+  } else if (d.status === 'exchanging') {
+    showStage('authorize');
+    startPoll();
+  } else {
+    showStage('pick');
   }
-  if (document.readyState === 'complete') setTimeout(init, 300);
-  else window.addEventListener('load', function(){setTimeout(init, 300);});
-  </script>
-  {{else if eq .Flow "done"}}
-  <div style="text-align:center;padding:20px">
-    <i class="fas fa-check-circle" style="font-size:46px;color:#34d399;margin-bottom:14px"></i>
-    <div style="font-size:16px;font-weight:600;margin-bottom:8px">登录成功</div>
-    <p style="color:#64748b;font-size:14px;margin-bottom:18px">账号已成功添加</p>
-    <a href="/accounts" class="btn btn-primary"><i class="fas fa-arrow-left"></i>返回账号列表</a>
-  </div>
-  {{else}}
-  <div style="text-align:center;padding:20px">
-    <i class="fas fa-sign-in-alt" style="font-size:46px;color:#818cf8;margin-bottom:14px"></i>
-    <div style="font-size:16px;font-weight:600;margin-bottom:8px">通过 OAuth 添加账号</div>
-    <p style="color:#64748b;font-size:14px;margin-bottom:18px">下一步会先进行人机验证，再跳转到 AutoClaw 授权页完成登录</p>
-    <form method="get" action="/accounts/login/start">
-      <input type="hidden" name="vendor" value="zai">
-      <button type="submit" class="btn btn-primary" style="width:100%">
-        <i class="fas fa-arrow-right-to-bracket"></i> 继续使用 AutoClaw 登录
-      </button>
-    </form>
-  </div>
-  {{end}}
-</div>
+}).catch(function(){ showStage('pick'); });
+</script>
 {{end}}

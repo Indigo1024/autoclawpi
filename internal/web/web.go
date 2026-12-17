@@ -11,15 +11,15 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
-	"log"
-	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hirotomasato/autoclawpi/internal/checkin"
 	"github.com/hirotomasato/autoclawpi/internal/client"
 	"github.com/hirotomasato/autoclawpi/internal/db"
+	"github.com/hirotomasato/autoclawpi/internal/oauth"
 	"github.com/hirotomasato/autoclawpi/internal/sign"
 )
 
@@ -37,6 +37,10 @@ type Server struct {
 	apiKey   string
 	strategy string
 	cl       *client.Client
+
+	// oauthMu/oauthFlow 保护面板内进行中的国际版 OAuth 登录（同时只允许一个）。
+	oauthMu   sync.Mutex
+	oauthFlow *oauth.Flow
 }
 
 // Option untuk konfigurasi web panel.
@@ -72,7 +76,11 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/accounts", s.authMiddleware(s.handleAccounts))
 	s.mux.HandleFunc("/accounts/", s.authMiddleware(s.handleAccounts))
 	s.mux.HandleFunc("/accounts/login", s.authMiddleware(s.handleAccountsLogin))
-	s.mux.HandleFunc("/accounts/login/start", s.authMiddleware(s.handleAccountsLoginStart))
+	s.mux.HandleFunc("/accounts/login/captcha-config", s.authMiddleware(s.handleAccountsLoginCaptchaConfig))
+	s.mux.HandleFunc("/accounts/login/begin", s.authMiddleware(s.handleAccountsLoginBegin))
+	s.mux.HandleFunc("/accounts/login/status", s.authMiddleware(s.handleAccountsLoginStatus))
+	s.mux.HandleFunc("/accounts/login/cancel", s.authMiddleware(s.handleAccountsLoginCancel))
+	s.mux.HandleFunc("/accounts/login/manual-callback", s.authMiddleware(s.handleAccountsLoginManualCallback))
 	s.mux.HandleFunc("/accounts/login/captcha-result", s.authMiddleware(s.handleAccountsLoginCaptcha))
 	s.mux.HandleFunc("/accounts/import", s.authMiddleware(s.handleAccountsImport))
 	s.mux.HandleFunc("/accounts/claim", s.authMiddleware(s.handleClaim100M))
@@ -460,6 +468,31 @@ func (s *Server) handleAccountDetail(w http.ResponseWriter, r *http.Request, id 
 	})
 }
 
+// jwtDeviceID 从 refresh token 的 JWT 里取 device_id（refresh 必须与登录时一致）。
+func jwtDeviceID(token string) string {
+	raw := strings.TrimPrefix(strings.TrimSpace(token), "Bearer ")
+	parts := strings.Split(strings.TrimSpace(raw), ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	payload := parts[1]
+	for len(payload)%4 != 0 {
+		payload += "="
+	}
+	b, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	if s, ok := m["device_id"].(string); ok {
+		return s
+	}
+	return ""
+}
+
 // decodeJWT extracts user info from a JWT token (second segment, base64).
 func decodeJWT(token string) (email, userID string) {
 	// Strip "Bearer " prefix
@@ -507,150 +540,249 @@ func (s *Server) handleAccountsLogin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.renderTemplate(w, "login.html", "login", map[string]any{"Flow": "start"})
+	s.renderTemplate(w, "login.html", "accounts", map[string]any{"Flow": "start"})
 }
 
-func (s *Server) handleAccountsLoginStart(w http.ResponseWriter, r *http.Request) {
+// handleAccountsLoginBegin 创建一次新的国际版 OAuth 登录流程。
+// POST {vendor: "zai"|"google"}；同时只允许一个流程，已有进行中的直接复用。
+func (s *Server) handleAccountsLoginBegin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
+		return
+	}
+	var req struct {
+		Vendor string `json:"vendor"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&req)
+	vendor := req.Vendor
+	if vendor == "" {
+		vendor = "zai"
+	}
+
+	panelURL := "http://" + r.Host
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		panelURL = "https://" + r.Host
+	}
+
+	s.oauthMu.Lock()
+	if f := s.oauthFlow; f != nil {
+		st := f.StatusValue()
+		if st == "waiting_captcha" || st == "waiting_authorize" || st == "exchanging" {
+			stMap := f.Status()
+			s.oauthMu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok": true, "resumed": true, "status": stMap["status"],
+				"vendor": stMap["vendor"], "port": stMap["port"], "auth_url": stMap["auth_url"],
+			})
+			return
+		}
+	}
+	if old := s.oauthFlow; old != nil {
+		// 旧流程已结束（success/failed/cancelled）：确保它的回调端口已释放再开新的
+		old.Cancel()
+	}
+	f, err := oauth.NewFlow(panelURL, vendor)
+	if err != nil {
+		s.oauthMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": err.Error()})
+		return
+	}
+	s.oauthFlow = f
+	s.oauthMu.Unlock()
+
+	go s.runOAuthFlow(f)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "status": "waiting_captcha", "vendor": vendor, "port": f.Port,
+	})
+}
+
+// runOAuthFlow 等回调 → 换 token → 入库 → 抓余额。
+func (s *Server) runOAuthFlow(f *oauth.Flow) {
+	ctx, cancel := context.WithTimeout(context.Background(), oauth.SessionTimeout+30*time.Second)
+	defer cancel()
+
+	res, err := f.Wait(ctx, s.cl)
+	if err != nil {
+		return // flow 自身已标记 failed/cancelled
+	}
+
+	name := res.UserName
+	userID := res.UserID
+	if name == "" || userID == "" {
+		// 上游登录响应常常不带 display name：补一次 user-profile（失败不阻断入库）
+		pctx, pcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		pn, pid := s.cl.UserProfile(pctx, res.AccessToken, res.DeviceID)
+		pcancel()
+		if name == "" {
+			name = pn
+		}
+		if userID == "" {
+			userID = pid
+		}
+	}
+	if name == "" {
+		name = userID
+	}
+	if name == "" {
+		name = res.Vendor + " 账号"
+	}
+
+	acctID, err := db.AddAccount(name, res.AccessToken, res.RefreshToken, res.Vendor, userID, res.UserName, res.DeviceID)
+	if err != nil {
+		f.MarkFailed("保存账号失败：" + err.Error())
+		return
+	}
+
+	// 同步抓一次余额，失败不影响入库
+	bctx, bcancel := context.WithTimeout(context.Background(), 15*time.Second)
+	points := fetchBalance(bctx, res.AccessToken, s.cl)
+	bcancel()
+	if points > 0 {
+		_ = db.UpdatePoints(acctID, points)
+	}
+	f.MarkSaved(acctID, points)
+}
+
+// handleAccountsLoginCaptchaConfig 返回阿里云滑块配置（前缀/场景/区域/是否启用）。
+func (s *Server) handleAccountsLoginCaptchaConfig(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	capCfg, err := s.cl.CaptchaConfig(ctx)
-	prefix := "sq51tr"
-	sceneID := "18vhnjxl"
+	out := map[string]any{"enabled": true, "region": "ga", "prefix": "sq51tr", "scene_id": "1s4pjf5u"}
 	if err == nil && capCfg != nil && capCfg.Data != nil {
-		prefix = capCfg.Data.Prefix
-		sceneID = capCfg.Data.SceneID
+		out["enabled"] = capCfg.Data.Enabled
+		if capCfg.Data.Region != "" {
+			out["region"] = capCfg.Data.Region
+		}
+		if capCfg.Data.Prefix != "" {
+			out["prefix"] = capCfg.Data.Prefix
+		}
+		if capCfg.Data.SceneID != "" {
+			out["scene_id"] = capCfg.Data.SceneID
+		}
 	}
-	s.renderTemplate(w, "login.html", "login", map[string]any{
-		"Flow":     "captcha",
-		"Prefix":   prefix,
-		"SceneID":  sceneID,
-		"LoginURL": "/accounts/login/captcha-result",
-	})
+	writeJSON(w, http.StatusOK, out)
 }
 
+// handleAccountsLoginCaptcha 接收滑块回执 → 调上游换授权页地址。
 func (s *Server) handleAccountsLoginCaptcha(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		VerifyParam string `json:"verifyParam"`
-		Provider    string `json:"provider"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "请求无效"})
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
 		return
 	}
-	if req.VerifyParam == "" {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "缺少验证参数"})
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	verifyParam := oauth.DecodeCaptchaBody(body)
+	if verifyParam == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "缺少验证参数，请重新完成滑块验证"})
 		return
 	}
 
-	// Use a registered port for OAuth callback
-	callbackPort := 0
-	var listener net.Listener
-	registeredPorts := []int{18432, 19654, 19723, 53699}
-	for _, p := range registeredPorts {
-		if p == 8787 {
-			continue
-		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", p))
-		if err == nil {
-			listener = ln
-			callbackPort = p
-			break
-		}
+	s.oauthMu.Lock()
+	f := s.oauthFlow
+	s.oauthMu.Unlock()
+	if f == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "登录流程已结束，请重新发起"})
+		return
 	}
-	if listener == nil {
-		// Fallback
-		var err error
-		listener, err = net.Listen("tcp", "localhost:18432")
-		if err != nil {
-			json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": "没有可用端口"})
-			return
-		}
-		callbackPort = 18432
-	}
-
-	// Start temporary callback server on the listener
-	callbackMux := http.NewServeMux()
-	webPanelURL := fmt.Sprintf("http://localhost:%d", 8787) // known port
-	callbackMux.HandleFunc("/auth/callback-zai", func(w2 http.ResponseWriter, r2 *http.Request) {
-		handleOAuthCallbackRedirect(w2, r2, s.cl, webPanelURL+"/accounts")
-	})
-	callbackServer := &http.Server{Handler: callbackMux}
-	go func() {
-		if err := callbackServer.Serve(listener); err != nil && err != http.ErrServerClosed {
-			log.Printf("[autoclawpi] callback server error: %v", err)
-		}
-	}()
-	time.AfterFunc(5*time.Minute, func() { callbackServer.Close() })
-
-	navigateURI := fmt.Sprintf("http://localhost:%d/auth/callback-zai", callbackPort)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	oauthURL, _, err := s.cl.OAuthURL(ctx, "zai", navigateURI, "autoclaw", map[string]any{
-		"ali_captcha_verify_param": req.VerifyParam,
-	})
+	authURL, err := f.SubmitCaptcha(ctx, s.cl, verifyParam)
 	if err != nil {
-		json.NewEncoder(w).Encode(map[string]any{"ok": false, "msg": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": err.Error()})
 		return
 	}
-
-	json.NewEncoder(w).Encode(map[string]any{"ok": true, "url": oauthURL})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": authURL})
 }
 
-func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := r.URL.Query().Get("code")
-	state := r.URL.Query().Get("state")
-	if code == "" {
-		http.Error(w, "缺少 code 参数", 400)
+// handleAccountsLoginStatus 返回当前流程状态（面板轮询）。
+func (s *Server) handleAccountsLoginStatus(w http.ResponseWriter, r *http.Request) {
+	s.oauthMu.Lock()
+	f := s.oauthFlow
+	s.oauthMu.Unlock()
+	if f == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "idle"})
+		return
+	}
+	st := f.Status()
+	st["ok"] = true
+	writeJSON(w, http.StatusOK, st)
+}
+
+// handleAccountsLoginCancel 取消进行中的登录。
+func (s *Server) handleAccountsLoginCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
+		return
+	}
+	s.oauthMu.Lock()
+	f := s.oauthFlow
+	s.oauthMu.Unlock()
+	if f != nil {
+		f.Cancel()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAccountsLoginManualCallback 接收用户粘贴的完整回调地址（含 code/state）。
+// 远程面板（服务器没有桌面浏览器）时，浏览器会被带到本机 localhost 端口，
+// 连不通就把地址栏整条地址粘回来完成登录。
+func (s *Server) handleAccountsLoginManualCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
+		return
+	}
+	var req struct {
+		URL string `json:"url"`
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<14))
+	_ = json.Unmarshal(body, &req)
+	if req.URL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "粘贴的地址为空"})
 		return
 	}
 
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
+	s.oauthMu.Lock()
+	f := s.oauthFlow
+	s.oauthMu.Unlock()
+	if f == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "没有进行中的登录，请重新发起"})
+		return
 	}
-	navigateURI := fmt.Sprintf("%s://%s%s", scheme, r.Host, r.URL.Path)
+	if err := f.InjectCallback(req.URL); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "msg": "回调已接收，正在兑换 Token"})
+}
 
+// handleOAuthCallback 是面板域名上的 /auth/callback-{vendor} 路径。
+// OAuth 回调只能落在发起登录那台机器的 localhost 白名单端口上，公网域名收不到
+// 上游回调；这里给一页说明，避免 404。
+func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	vendor := "zai"
 	if strings.Contains(r.URL.Path, "google") {
 		vendor = "google"
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	out, err := s.cl.Login(ctx, vendor, code, state, navigateURI)
-	if err != nil {
-		http.Error(w, "登录失败："+err.Error(), 500)
-		return
+	port := oauth.CallbackPorts[0]
+	s.oauthMu.Lock()
+	if s.oauthFlow != nil && s.oauthFlow.Port != 0 {
+		port = s.oauthFlow.Port
 	}
-	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		http.Error(w, fmt.Sprintf("登录失败：code=%d msg=%s", out.Code, out.Msg), 500)
-		return
-	}
-
-	deviceID := "web-oauth-" + fmt.Sprintf("%x", time.Now().UnixNano())
-	userID := ""
-	if out.Data.UserID != nil {
-		userID = fmt.Sprint(out.Data.UserID)
-	}
-	acctID, err := db.AddAccount(out.Data.UserName, out.Data.AccessToken, out.Data.RefreshToken, vendor, userID, out.Data.UserName, deviceID)
-	if err != nil {
-		http.Error(w, "保存失败："+err.Error(), 500)
-		return
-	}
-
-	// Auto-fetch balance (synchronous)
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 15*time.Second)
-	points := fetchBalance(ctx2, out.Data.AccessToken, s.cl)
-	cancel2()
-	if points > 0 {
-		_ = db.UpdatePoints(acctID, points)
-	}
-
-	// Redirect back to web panel
-	http.Redirect(w, r, "/accounts", http.StatusSeeOther)
+	s.oauthMu.Unlock()
+	html := fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AutoClaw 登录回调</title>
+<style>body{font-family:-apple-system,"PingFang SC",sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;background:#f5f6fa;padding:16px;box-sizing:border-box}
+.c{background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.08);padding:32px;max-width:460px}
+h1{font-size:18px;margin:0 0 10px}p{color:#555;font-size:14px;line-height:1.8;margin:6px 0}
+code{background:#f0f1f6;padding:2px 6px;border-radius:5px;font-size:12px;word-break:break-all}</style></head>
+<body><div class="c"><h1>授权回调需要在本地端口完成</h1>
+<p>AutoClaw 的 OAuth 只接受白名单本地回调端口（<code>localhost:%d/auth/callback-%s</code>）。面板跑在服务器上时，请在你自己的电脑上先开一条 SSH 隧道，再走面板里的「国际版登录」：</p>
+<p><code>ssh -L %d:127.0.0.1:%d root@%s</code></p>
+<p>打开隧道后回到面板重新发起登录即可。</p></div></body></html>`, port, vendor, port, port, r.Host)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(html))
 }
 
 func (s *Server) handleAccountsImport(w http.ResponseWriter, r *http.Request) {
@@ -941,7 +1073,11 @@ func (s *Server) refreshTokenAPI(acct *db.Account) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := s.cl.Refresh(ctx, acct.RefreshToken)
+	devID := acct.DeviceID
+	if v := jwtDeviceID(acct.RefreshToken); v != "" {
+		devID = v
+	}
+	out, err := s.cl.RefreshWithDevice(ctx, acct.RefreshToken, devID)
 	if err != nil {
 		return err
 	}
@@ -959,62 +1095,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
-}
-
-// handleOAuthCallbackRedirect handles the OAuth callback on the temporary port
-// and redirects back to the web panel.
-func handleOAuthCallbackRedirect(w http.ResponseWriter, r *http.Request, cl *client.Client, redirectURL string) {
-	code := r.URL.Query().Get("code")
-	state := r.URL.Query().Get("state")
-	if code == "" {
-		http.Error(w, "缺少 code 参数", 400)
-		return
-	}
-
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	navigateURI := fmt.Sprintf("%s://%s%s", scheme, r.Host, r.URL.Path)
-
-	vendor := "zai"
-	if strings.Contains(r.URL.Path, "google") {
-		vendor = "google"
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	out, err := cl.Login(ctx, vendor, code, state, navigateURI)
-	if err != nil {
-		http.Error(w, "登录失败："+err.Error(), 500)
-		return
-	}
-	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		http.Error(w, fmt.Sprintf("登录失败：code=%d msg=%s", out.Code, out.Msg), 500)
-		return
-	}
-
-	deviceID := "web-oauth-" + fmt.Sprintf("%x", time.Now().UnixNano())
-	userID := ""
-	if out.Data.UserID != nil {
-		userID = fmt.Sprint(out.Data.UserID)
-	}
-	acctID, err := db.AddAccount(out.Data.UserName, out.Data.AccessToken, out.Data.RefreshToken, vendor, userID, out.Data.UserName, deviceID)
-	if err != nil {
-		http.Error(w, "保存失败："+err.Error(), 500)
-		return
-	}
-
-	// Auto-fetch balance (synchronous)
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 15*time.Second)
-	points := fetchBalance(ctx2, out.Data.AccessToken, cl)
-	cancel2()
-	if points > 0 {
-		_ = db.UpdatePoints(acctID, points)
-	}
-
-	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
 // fetchBalance mengambil saldo points dari server.

@@ -73,11 +73,20 @@ type LoginResponse struct {
 
 // OAuthURL meminta URL OAuth. Return: url, state, error.
 func (c *Client) OAuthURL(ctx context.Context, vendor, navigateURI, sourceID string, captcha map[string]any) (string, string, error) {
+	return c.OAuthURLWithDevice(ctx, vendor, navigateURI, sourceID, captcha, "")
+}
+
+// OAuthURLWithDevice sama seperti OAuthURL tetapi memakai device_id tertentu.
+// OAuth 三处（oauth-url / oauth-login / refresh）必须复用同一个 device_id。
+func (c *Client) OAuthURLWithDevice(ctx context.Context, vendor, navigateURI, sourceID string, captcha map[string]any, devID string) (string, string, error) {
 	ts := time.Now().Unix()
+	if devID == "" {
+		devID = deviceID()
+	}
 	body := map[string]any{
 		"source_id":    sourceID,
 		"navigate_uri": navigateURI,
-		"device_id":    deviceID(),
+		"device_id":    devID,
 	}
 	if captcha != nil {
 		for k, v := range captcha {
@@ -123,11 +132,11 @@ type CaptchaConfigResponse struct {
 	Code int    `json:"code"`
 	Msg  string `json:"msg"`
 	Data *struct {
-		Enabled   bool   `json:"enabled"`
-		Region    string `json:"region"`
-		Prefix    string `json:"prefix"`
-		SceneID   string `json:"scene_id"`
-		Supplier  string `json:"captcha_supplier"`
+		Enabled  bool   `json:"enabled"`
+		Region   string `json:"region"`
+		Prefix   string `json:"prefix"`
+		SceneID  string `json:"scene_id"`
+		Supplier string `json:"captcha_supplier"`
 	} `json:"data"`
 }
 
@@ -142,11 +151,19 @@ func (c *Client) OAuthURLVerbose(ctx context.Context, vendor, navigateURI, sourc
 
 // Login menukar kode OAuth jadi access/refresh token.
 func (c *Client) Login(ctx context.Context, vendor, code, state, navigateURI string) (*LoginResponse, error) {
+	return c.LoginWithDevice(ctx, vendor, code, state, navigateURI, "")
+}
+
+// LoginWithDevice sama seperti Login tetapi memakai device_id tertentu.
+func (c *Client) LoginWithDevice(ctx context.Context, vendor, code, state, navigateURI, devID string) (*LoginResponse, error) {
+	if devID == "" {
+		devID = deviceID()
+	}
 	body := map[string]any{
 		"code":         code,
 		"state":        state,
 		"navigate_uri": navigateURI,
-		"device_id":    deviceID(),
+		"device_id":    devID,
 		"source_id":    "autoclaw",
 	}
 	var out LoginResponse
@@ -158,9 +175,17 @@ func (c *Client) Login(ctx context.Context, vendor, code, state, navigateURI str
 
 // Refresh memperbarui access token pakai refresh token.
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (*LoginResponse, error) {
+	return c.RefreshWithDevice(ctx, refreshToken, "")
+}
+
+// RefreshWithDevice sama seperti Refresh tetapi memakai device_id akun.
+func (c *Client) RefreshWithDevice(ctx context.Context, refreshToken, devID string) (*LoginResponse, error) {
+	if devID == "" {
+		devID = deviceID()
+	}
 	body := map[string]any{
 		"refresh_token": refreshToken,
-		"device_id":     deviceID(),
+		"device_id":     devID,
 		"source_id":     "autoclaw",
 	}
 	var out LoginResponse
@@ -170,6 +195,59 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (*LoginRespon
 	return &out, nil
 }
 
+// UserProfile 取账号显示身份（昵称/用户 ID/手机号），用于 OAuth 登录后的显示名。
+// 上游对无效 token 回 HTTP 200 + code=410000，必须看 code 而不是 HTTP 状态。
+func (c *Client) UserProfile(ctx context.Context, accessToken, devID string) (name string, userID string) {
+	if devID == "" {
+		devID = deviceID()
+	}
+	body := map[string]any{"source_id": "autoclaw", "device_id": devID}
+	var out struct {
+		Code int `json:"code"`
+		Data *struct {
+			UserID   any    `json:"user_id"`
+			UserName string `json:"user_name"`
+			Phone    string `json:"user_phone"`
+		} `json:"data"`
+	}
+	if err := c.userapiPostAuth(ctx, "/userapi/v1/user-profile", body, &out, accessToken); err != nil {
+		return "", ""
+	}
+	if out.Code != 0 || out.Data == nil {
+		return "", ""
+	}
+	if out.Data.UserName != "" {
+		name = out.Data.UserName
+	} else if out.Data.Phone != "" {
+		name = out.Data.Phone
+	}
+	if out.Data.UserID != nil {
+		userID = fmt.Sprint(out.Data.UserID)
+	}
+	return name, userID
+}
+
+// userapiPostAuth 与 userapiPost 相同，但带上 Authorization 头（用于账号面只读接口）。
+func (c *Client) userapiPostAuth(ctx context.Context, path string, body any, out any, accessToken string) error {
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.UserAPIBase+path, &buf)
+	if err != nil {
+		return err
+	}
+	for k, v := range sign.Headers() {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("X-Lang", "zh-CN")
+	req.Header.Set("X-Channel", "AutoClaw4")
+	req.Header.Set("authorization", accessToken)
+	return c.doJSON(req, out)
+}
+
 // ClaimTask mengklaim task check-in (daily_signin, dll).
 // Token harus sudah include "Bearer " prefix.
 func (c *Client) ClaimTask(ctx context.Context, token, taskID string) (int, bool, error) {
@@ -177,7 +255,7 @@ func (c *Client) ClaimTask(ctx context.Context, token, taskID string) (int, bool
 	// Tambah header yang diperlukan userapi
 	hdrs["X-Lang"] = "en"
 	hdrs["X-Client-Type"] = "pc"
-	hdrs["authorization"] = token // lowercase untuk userapi
+	hdrs["authorization"] = token   // lowercase untuk userapi
 	delete(hdrs, "X-Authorization") // inference header gak dipake
 
 	body := fmt.Sprintf(`{"task_id":"%s"}`, taskID)
@@ -354,15 +432,15 @@ func (c *Client) InferenceHeader(accessToken, routeModelID string) map[string]st
 		tok = "Bearer " + tok
 	}
 	return map[string]string{
-		"X-Authorization":  tok,
-		"X-Request-Id":     sign.UUID(),
-		"X-Request-Model":  routeModelID,
-		"X-Product":        "autoclaw",
-		"X-Harness-Type":   "zcode",
-		"X-Tm":             "linux",
-		"X-Version":        c.Version,
-		"X-Lang":           "id",
-		"x_trace_id":       sign.UUID(),
+		"X-Authorization": tok,
+		"X-Request-Id":    sign.UUID(),
+		"X-Request-Model": routeModelID,
+		"X-Product":       "autoclaw",
+		"X-Harness-Type":  "zcode",
+		"X-Tm":            "linux",
+		"X-Version":       c.Version,
+		"X-Lang":          "id",
+		"x_trace_id":      sign.UUID(),
 	}
 }
 
