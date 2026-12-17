@@ -2,12 +2,15 @@ package web
 
 import (
 	"context"
+	"crypto/md5"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -22,6 +25,9 @@ import (
 
 //go:embed templates/*.html
 var templateFS embed.FS
+
+//go:embed static/*
+var staticFS embed.FS
 
 // Server adalah web panel server.
 type Server struct {
@@ -87,12 +93,24 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/auth/callback-google", s.handleOAuthCallback)
 	s.mux.HandleFunc("/login", s.handleLogin)
 	s.mux.HandleFunc("/logout", s.handleLogout)
+	if sub, err := fs.Sub(staticFS, "static"); err == nil {
+		s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(sub))))
+	}
 
 	return s
 }
 
 func (s *Server) Handler() http.Handler {
 	return s.mux
+}
+
+// magicToken menghitung token 免密登录，由 password 派生（静态永久有效，改密码即失效）。
+func (s *Server) magicToken() string {
+	if s.password == "" {
+		return ""
+	}
+	h := md5.Sum([]byte("magic-link:" + s.password))
+	return hex.EncodeToString(h[:])
 }
 
 func (s *Server) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
@@ -183,6 +201,16 @@ func (s *Server) renderString(name string, data any) (string, error) {
 // ── Handlers ────────────────────────────────────────────────────────
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	// 免密直登：/login?token=<magic>（与 password 绑定的静态令牌）
+	if tok := r.URL.Query().Get("token"); tok != "" && s.magicToken() != "" && tok == s.magicToken() {
+		http.SetCookie(w, &http.Cookie{
+			Name: "panel_auth", Value: s.password,
+			Path: "/", MaxAge: 86400 * 30,
+			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		})
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
 	if r.Method == "POST" {
 		pwd := r.FormValue("password")
 		if pwd == s.password {
@@ -324,16 +352,16 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 			if err == nil && id > 0 {
 				switch parts[1] {
 				case "delete":
-								db.DeleteAccount(id)
-								http.Redirect(w, r, "/accounts", http.StatusSeeOther)
-								return
-							case "refresh":
-								refreshBalance(id)
-								w.WriteHeader(204)
-								return
-							case "claim":
-								s.handleClaim100MForAccount(w, r, id)
-								return
+					db.DeleteAccount(id)
+					http.Redirect(w, r, "/accounts", http.StatusSeeOther)
+					return
+				case "refresh":
+					refreshBalance(id)
+					w.WriteHeader(204)
+					return
+				case "claim":
+					s.handleClaim100MForAccount(w, r, id)
+					return
 				}
 			}
 		}
@@ -450,9 +478,9 @@ func (s *Server) handleAccountsLoginStart(w http.ResponseWriter, r *http.Request
 		sceneID = capCfg.Data.SceneID
 	}
 	s.renderTemplate(w, "login.html", "login", map[string]any{
-		"Flow":    "captcha",
-		"Prefix":  prefix,
-		"SceneID": sceneID,
+		"Flow":     "captcha",
+		"Prefix":   prefix,
+		"SceneID":  sceneID,
 		"LoginURL": "/accounts/login/captcha-result",
 	})
 }
@@ -819,10 +847,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	logs, _ := db.ListLogs(100)
 	totalReq, totalTokens, totalCost, _ := db.LogStats()
 	s.renderTemplate(w, "logs.html", "logs", map[string]any{
-		"Logs":       logs,
-		"TotalReq":   totalReq,
+		"Logs":        logs,
+		"TotalReq":    totalReq,
 		"TotalTokens": totalTokens,
-		"TotalCost":  totalCost,
+		"TotalCost":   totalCost,
 	})
 }
 

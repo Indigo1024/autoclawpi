@@ -57,15 +57,38 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/chat/completions", s.wrapAuth(s.handleChat))
 	mux.HandleFunc("/v1/models", s.wrapAuth(s.handleModels))
+	mux.HandleFunc("/v1/models/", s.wrapAuth(s.handleModelDetail))
 	mux.HandleFunc("/healthz", s.handleHealth)
 	return mux
 }
 
+// corsHeaders melengkapi respons /v1/* agar klien browser bisa memanggil langsung.
+func corsHeaders(h http.Header) {
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, x-api-key, api-key, OpenAI-Organization")
+	h.Set("Access-Control-Max-Age", "86400")
+}
+
 // wrapAuth melindungi endpoint dengan API key jika dikonfigurasi.
+// Menerima Authorization: Bearer <key> maupun x-api-key / api-key.
 func (s *Server) wrapAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			corsHeaders(w.Header())
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		corsHeaders(w.Header())
 		if s.apiKey != "" {
 			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			got = strings.TrimSpace(got)
+			if got == "" {
+				got = strings.TrimSpace(r.Header.Get("x-api-key"))
+			}
+			if got == "" {
+				got = strings.TrimSpace(r.Header.Get("api-key"))
+			}
 			if got != s.apiKey {
 				writeOpenAIError(w, 401, "invalid_api_key", "API key lokal salah")
 				return
@@ -375,19 +398,28 @@ func logUsage(acctID int64, model string, body []byte) {
 	})
 }
 
+// verifiedModelIDs adalah model yang sudah diverifikasi bisa inference (2026-09-05).
+var verifiedModelIDs = []string{"auto", "auto-fast", "glm-5-turbo", "glm-5.3", "glm-5.3-flash", "deepseek-v4-pro", "deepseek-v4-flash"}
+
 // handleModels menangani /v1/models.
 func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
-	// Model yang sudah diverifikasi bisa inference (2026-09-05).
-	models := []map[string]any{
-		{"id": "auto", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "auto-fast", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "glm-5-turbo", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "glm-5.3", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "glm-5.3-flash", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "deepseek-v4-pro", "object": "model", "created": 1, "owned_by": "autoclaw"},
-		{"id": "deepseek-v4-flash", "object": "model", "created": 1, "owned_by": "autoclaw"},
+	models := make([]map[string]any, 0, len(verifiedModelIDs))
+	for _, m := range verifiedModelIDs {
+		models = append(models, map[string]any{"id": m, "object": "model", "created": 1, "owned_by": "autoclaw"})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": models})
+}
+
+// handleModelDetail menangani GET /v1/models/{id}.
+func (s *Server) handleModelDetail(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/v1/models/")
+	for _, m := range verifiedModelIDs {
+		if m == id {
+			writeJSON(w, 200, map[string]any{"id": id, "object": "model", "created": 1, "owned_by": "autoclaw"})
+			return
+		}
+	}
+	writeOpenAIError(w, 404, "model_not_found", "model tidak dikenal: "+id)
 }
 
 // handleHealth menangani /healthz.
