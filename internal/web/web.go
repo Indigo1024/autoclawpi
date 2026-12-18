@@ -103,6 +103,17 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/login", s.handleLogin)
 	s.mux.HandleFunc("/logout", s.handleLogout)
 	if sub, err := fs.Sub(staticFS, "static"); err == nil {
+		// 浏览器默认请求根路径的 /favicon.ico，指到内嵌资源
+		s.mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+			b, err := fs.ReadFile(sub, "favicon.ico")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "image/x-icon")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			_, _ = w.Write(b)
+		})
 		s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(sub))))
 	}
 
