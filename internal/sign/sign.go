@@ -37,6 +37,11 @@ func HeadersAt(ts int64) map[string]string {
 		"X-Auth-TimeStamp": strconv.FormatInt(ts, 10),
 		"X-Auth-Sign":      Sign(ts),
 		"X-Trace-Id":       newUUID(),
+		// 与官方客户端 / magpie 一致：上游对 userapi 的这些头做来源校验。
+		"X-Lang":    "zh-CN",
+		"X-Channel": "AutoClaw4",
+		"Origin":    "http://localhost:18432",
+		"Referer":   "http://localhost:18432/",
 	}
 }
 
@@ -53,6 +58,10 @@ func Headers() map[string]string {
 		"X-Auth-TimeStamp": strconv.FormatInt(ts, 10),
 		"X-Auth-Sign":      Sign(ts),
 		"X-Trace-Id":       newUUID(),
+		"X-Lang":           "zh-CN",
+		"X-Channel":        "AutoClaw4",
+		"Origin":           "http://localhost:18432",
+		"Referer":          "http://localhost:18432/",
 	}
 }
 

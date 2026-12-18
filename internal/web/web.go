@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -712,6 +713,28 @@ func (s *Server) handleAccountsLoginCaptcha(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	log.Printf("[oauth] 已收到滑块回执（%d 字符，vendor=%s）", len(verifyParam), f.Vendor)
+	if os.Getenv("AUTOCLAWPI_DEBUG_OAUTH") != "" {
+		// 只打前后各 160 字符与 JSON 解析结果，便于核对回执形态；不含敏感会话
+		head := verifyParam
+		if len(head) > 200 {
+			head = head[:200]
+		}
+		var shape any
+		if err := json.Unmarshal([]byte(verifyParam), &shape); err == nil {
+			if m, ok := shape.(map[string]any); ok {
+				keys := make([]string, 0, len(m))
+				for k, v := range m {
+					keys = append(keys, fmt.Sprintf("%s(%T)", k, v))
+				}
+				log.Printf("[oauth-debug] 回执可解析为 JSON 对象，字段：%v", keys)
+			} else {
+				log.Printf("[oauth-debug] 回执可解析为 JSON %T", shape)
+			}
+		} else {
+			log.Printf("[oauth-debug] 回执不是 JSON（%v）", err)
+		}
+		log.Printf("[oauth-debug] 回执前缀：%q", head)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "captcha_ready": true})
 }
 

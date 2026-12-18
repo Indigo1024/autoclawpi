@@ -93,9 +93,6 @@ func (c *Client) OAuthURLWithDevice(ctx context.Context, vendor, navigateURI, so
 			body[k] = v
 		}
 	}
-	if vendor == "google" {
-		body["client_type"] = "pc"
-	}
 	var out struct {
 		Code  int             `json:"code"`
 		Msg   string          `json:"msg"`
@@ -104,6 +101,18 @@ func (c *Client) OAuthURLWithDevice(ctx context.Context, vendor, navigateURI, so
 	}
 	if err := c.userapiPostWithHeaders(ctx, "/userapi/overseasv1/"+vendor+"-oauth-url", body, &out, sign.HeadersAt(ts)); err != nil {
 		return "", "", err
+	}
+	if os.Getenv("AUTOCLAWPI_DEBUG_OAUTH") != "" {
+		// 只打字段名与长度，绝不打印回执内容本身
+		shape := map[string]any{}
+		for k, v := range body {
+			if s, ok := v.(string); ok {
+				shape[k] = len(s)
+			} else {
+				shape[k] = v
+			}
+		}
+		fmt.Fprintf(os.Stderr, "[oauth-debug] oauth-url body fields=%v code=%d msg=%s\n", shape, out.Code, out.Msg)
 	}
 	if out.Code != 0 || out.Data == nil {
 		return "", "", fmt.Errorf("oauth-url code=%d msg=%s trace=%s data=%s", out.Code, out.Msg, out.Trace, string(out.Data))
@@ -391,7 +400,9 @@ func (c *Client) userapiPostWithHeaders(ctx context.Context, path string, body a
 		req.Header.Set(k, v)
 	}
 	// Add common headers (authorization with token, X-Lang, etc.)
-	req.Header.Set("X-Lang", "en")
+	if req.Header.Get("X-Lang") == "" {
+		req.Header.Set("X-Lang", "zh-CN")
+	}
 	req.Header.Set("X-Client-Type", "pc")
 	// Note: Token is NOT added here - it's only used for inference and agentdr endpoints
 	return c.doJSON(req, out)

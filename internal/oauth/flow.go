@@ -114,10 +114,11 @@ func NewFlow(panelURL string, vendor string) (*Flow, error) {
 	return f, nil
 }
 
+// newDeviceID 生成 32 位十六进制设备号，与官方客户端 / magpie 一致。
 func newDeviceID() string {
-	b := make([]byte, 8)
+	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return "acpi-" + hex.EncodeToString(b)
+	return hex.EncodeToString(b)
 }
 
 // bind 依次尝试白名单端口，都为占用才失败。
