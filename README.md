@@ -126,17 +126,21 @@ print(r.choices[0].message.content)
 
 ### 面板内国际版 OAuth 登录
 
-在账号页点「国际版登录 / 加号」（`/accounts/login`）即可在面板里完成加号，无需先在 z.ai 注册：
+在账号页点「国际版登录 / 加号」（`/accounts/login`）可以在面板里完成加号。
+
+> **重要：选 Google 登录之前，账号必须已经在 z.ai 注册过。**
+> 面板里的「Google 登录」只是用 Google 账号**快速加入/授权**一个已经存在的 z.ai 账号，不能凭空注册新账号。如果这个 Google 账号还没在 z.ai 注册过，授权会失败；请先用同一个 Google 账号去 z.ai 官网注册，再回来用面板的 Google 登录即可。
+>
+> 「z.ai 账号登录」同理：账号得先在 z.ai 存在（用邮箱注册或已绑定的 Google 账号），面板这里走的是授权登录，不是注册。
 
 ```
-选择方式（z.ai / Google）
+选择方式（z.ai / Google，账号须先在 z.ai 注册）
   → 阿里云滑块验证（ali_captcha_verify_param）
   → POST /userapi/overseasv1/{vendor}-oauth-url（带 navigate_uri + 回执）
   → 浏览器打开授权页 → 302 回到 http://localhost:<端口>/auth/callback-{vendor}
   → POST /userapi/overseasv1/{vendor}-oauth-login（code + state + 同一 navigate_uri）
   → 账号入库（access/refresh token、user_id、device_id）并抓取余额
 ```
-
 - 回调端口按官方白名单依次探测：`18432 / 19654 / 19723 / 53699`
 - `device_id` 全链路复用同一个，oauth-url、oauth-login、refresh 保持一致；refresh 时优先取 refresh token JWT 里的 `device_id`
 - 失败原因会直接显示在页面上：滑块校验失败、code 过期需重新登录、回调超时、端口全被占用等
@@ -323,6 +327,26 @@ rate_limit_burst   ≈ 3 × 账号数
 │  ✓ 账号 #9              11,940 积分          │
 └─────────────────────────────────────────────┘
 ```
+
+---
+
+## 名词解释
+
+给第一次接触的人看的几个概念：
+
+- **AutoClaw / z.ai**：上游服务方。本项目的账号来自 z.ai 的 AutoClaw 国际版。
+- **autoclawpi**：本项目，跑在你自己机器上的代理程序，把 AutoClaw 包装成 OpenAI 兼容接口，并带管理面板。
+- **OpenAI 兼容 API**：接口格式和 OpenAI 一致（`/v1/chat/completions`、`/v1/models`），所以任何原本调 OpenAI 的 SDK、客户端、编程助手都能直接把地址换成这里。
+- **API Key**：调用本代理 `/v1/*` 接口时的密钥（`sk-...`）。在面板「API 密钥」页创建，用来保护你的接口不被别人乱用。
+- **access token / refresh token**：账号的两种令牌。access token 是访问上游用的短期凭证（约 1 天过期），过期后用 refresh token 换新的；本项目会自动续期。
+- **OAuth 登录 / 授权**：就是你点「加号」后跳去 z.ai 或 Google 完成登录授权、把账号接入本面板的过程。注意它只是**授权已有账号**，不是注册新账号（见「面板内国际版 OAuth 登录」）。
+- **签到 / Check-in**：每天在上游领取积分奖励，对应面板「签到」页，可开自动签到。
+- **轮询（Round-robin）**：多个账号时请求按顺序依次分给每个账号，避免总打同一个号。
+- **限流（Token bucket）**：限制请求发送速度，防止请求太频繁被上游 WAF（防火墙）拦截。`rate_limit_per_sec` 是每秒补充的令牌数，`rate_limit_burst` 是允许短时突发的数量。
+- **WAF**：上游的 Web 应用防火墙，会拦异常高频或不像官方客户端的请求。本项目会剥离 WAF 返回的干扰前缀、遇拦截时换账号重试。
+- **积分（Points）**：AutoClaw 账号里的余额，调用模型按模型的「积分倍率」消耗。
+- **api base / base_url**：客户端里你要填的代理地址，例如 `http://localhost:8787/v1`。
+- **面板（Web Panel）**：浏览器里的管理界面，管账号、密钥、签到、日志等。
 
 ---
 
