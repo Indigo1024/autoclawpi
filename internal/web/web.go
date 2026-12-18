@@ -464,8 +464,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(w, r, "/accounts", http.StatusSeeOther)
 					return
 				case "refresh":
-					refreshBalance(id)
-					w.WriteHeader(204)
+					s.handleAccountRefresh(w, r, id)
 					return
 				}
 			}
@@ -493,6 +492,36 @@ func parseInt64(s string) (int64, error) {
 		id = id*10 + int64(c-'0')
 	}
 	return id, nil
+}
+
+// handleAccountRefresh 真正续期：用 refresh token 换新的 access token 写回库，
+// 再顺带刷新一次余额。HTMX 局部刷新时把提示换回页面上的提示框。
+func (s *Server) handleAccountRefresh(w http.ResponseWriter, r *http.Request, id int64) {
+	a, err := db.GetAccount(id)
+	if err != nil || a == nil {
+		http.NotFound(w, r)
+		return
+	}
+	acct := *a
+	werr := s.refreshTokenAPI(&acct)
+	if werr == nil {
+		if uerr := db.UpdateAccount(&acct); uerr != nil {
+			werr = uerr
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if points := fetchBalance(ctx, acct.AccessToken, s.cl); points > 0 {
+		_ = db.UpdatePoints(id, points)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if werr != nil {
+		fmt.Fprintf(w, `<div style="padding:10px 12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> 续期失败：%s</div>`,
+			template.HTMLEscapeString(werr.Error()))
+		return
+	}
+	fmt.Fprintf(w, `<div style="padding:10px 12px;border-radius:10px;background:rgba(5,150,105,0.12);color:#34d399;font-size:13px"><i class="fas fa-check-circle"></i> 已续期，新的 token 有效期约 1 天（%s）</div>`,
+		template.HTMLEscapeString(time.Now().Format("01-02 15:04")))
 }
 
 func (s *Server) handleAccountDetail(w http.ResponseWriter, r *http.Request, id int64) {
