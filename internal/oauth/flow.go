@@ -179,12 +179,13 @@ func (f *Flow) Status() map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := map[string]any{
-		"status":    f.status,
-		"vendor":    f.Vendor,
-		"port":      f.Port,
-		"auth_url":  f.authURL,
-		"error":     f.errMsg,
-		"elapsed_s": int(time.Since(f.createdAt).Seconds()),
+		"status":        f.status,
+		"vendor":        f.Vendor,
+		"port":          f.Port,
+		"auth_url":      f.authURL,
+		"error":         f.errMsg,
+		"elapsed_s":     int(time.Since(f.createdAt).Seconds()),
+		"captcha_ready": f.verifyParam != "",
 	}
 	if f.result != nil {
 		out["account_id"] = f.result.UserID
@@ -204,6 +205,41 @@ func (f *Flow) StatusValue() string {
 	return f.status
 }
 
+// SaveCaptcha 只保存滑块回执，不立刻换授权页。
+// 官方流程（magpie 一致）是：滑块通过 → 存回执 → 用户点「继续授权」才提交，
+// 给阿里云侧留出回执核验的时间；立刻提交会拿到 400001/630014。
+func (f *Flow) SaveCaptcha(verifyParam string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch f.status {
+	case "waiting_captcha", "failed":
+	default:
+		return fmt.Errorf("当前状态不允许提交验证（%s）", f.status)
+	}
+	if verifyParam == "" {
+		return fmt.Errorf("验证回执为空，请重新完成滑块验证")
+	}
+	// 阿里 SDK 的回执是长 JSON（certifyId/deviceToken/…）。只有 "{}" / "null"
+	// 之类明显无效的值在这里就拦住，别等上游回一个看不懂的 400001。
+	trimmed := strings.TrimSpace(verifyParam)
+	if trimmed == "{}" || trimmed == "null" || len(trimmed) < 20 {
+		return fmt.Errorf("验证回执不完整（只有 %d 字符），请重新拖动一次滑块", len(trimmed))
+	}
+	f.verifyParam = verifyParam
+	if f.status == "failed" {
+		f.status = "waiting_captcha"
+		f.errMsg = ""
+	}
+	return nil
+}
+
+// CaptchaReady 返回是否已收到滑块回执。
+func (f *Flow) CaptchaReady() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.verifyParam != ""
+}
+
 // SubmitCaptcha 接收面板页面上报的滑块回执，随后换授权页地址。
 func (f *Flow) SubmitCaptcha(ctx context.Context, cl *client.Client, verifyParam string) (string, error) {
 	f.mu.Lock()
@@ -220,7 +256,16 @@ func (f *Flow) SubmitCaptcha(ctx context.Context, cl *client.Client, verifyParam
 		f.mu.Unlock()
 		return "", fmt.Errorf("当前状态不允许提交验证（%s）", st)
 	}
-	f.verifyParam = verifyParam
+	if verifyParam == "" {
+		// 调用方只给了空值：用之前 SaveCaptcha 存下的回执
+		verifyParam = f.verifyParam
+	} else {
+		f.verifyParam = verifyParam
+	}
+	if verifyParam == "" {
+		f.mu.Unlock()
+		return "", fmt.Errorf("缺少滑块回执，请先完成安全验证")
+	}
 	f.status = "waiting_authorize"
 	f.mu.Unlock()
 
@@ -228,10 +273,7 @@ func (f *Flow) SubmitCaptcha(ctx context.Context, cl *client.Client, verifyParam
 		f.rebind()
 	}
 
-	captcha := map[string]any{}
-	if verifyParam != "" {
-		captcha["ali_captcha_verify_param"] = verifyParam
-	}
+	captcha := map[string]any{"ali_captcha_verify_param": verifyParam}
 	authURL, state, err := cl.OAuthURLWithDevice(ctx, f.Vendor, f.Navigate, "autoclaw", captcha, f.DeviceID)
 	if err != nil {
 		msg := explainOAuthErr(err)

@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -83,6 +84,7 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/accounts/login/cancel", s.authMiddleware(s.handleAccountsLoginCancel))
 	s.mux.HandleFunc("/accounts/login/manual-callback", s.authMiddleware(s.handleAccountsLoginManualCallback))
 	s.mux.HandleFunc("/accounts/login/captcha-result", s.authMiddleware(s.handleAccountsLoginCaptcha))
+	s.mux.HandleFunc("/accounts/login/continue", s.authMiddleware(s.handleAccountsLoginContinue))
 	s.mux.HandleFunc("/accounts/import", s.authMiddleware(s.handleAccountsImport))
 	s.mux.HandleFunc("/accounts/claim", s.authMiddleware(s.handleClaim100M))
 	s.mux.HandleFunc("/checkin", s.authMiddleware(s.handleCheckin))
@@ -692,13 +694,44 @@ func (s *Server) handleAccountsLoginCaptcha(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	authURL, err := f.SubmitCaptcha(ctx, s.cl, verifyParam)
-	if err != nil {
+	// 只存回执，不立刻换授权页：等用户点「继续授权」再提交，
+	// 给阿里云侧的回执核验留时间（立刻提交会拿到 400001 / 630014）。
+	if err := f.SaveCaptcha(verifyParam); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": err.Error()})
 		return
 	}
+	log.Printf("[oauth] 已收到滑块回执（%d 字符，vendor=%s）", len(verifyParam), f.Vendor)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "captcha_ready": true})
+}
+
+// handleAccountsLoginContinue 用已保存的滑块回执换授权页地址。
+func (s *Server) handleAccountsLoginContinue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
+		return
+	}
+	s.oauthMu.Lock()
+	f := s.oauthFlow
+	s.oauthMu.Unlock()
+	if f == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "登录流程已结束，请重新发起"})
+		return
+	}
+	if !f.CaptchaReady() {
+		// 上游当前始终要求滑块（oauth-captcha-config enabled=true）；没有回执时
+		// 提交会拿到 400001 这种没信息量的错，这里提前给出可操作提示。
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": "还没收到滑块验证结果，请先完成安全验证"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	authURL, err := f.SubmitCaptcha(ctx, s.cl, "")
+	if err != nil {
+		log.Printf("[oauth] 换授权页失败：%v", err)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "msg": err.Error()})
+		return
+	}
+	log.Printf("[oauth] 已拿到授权页地址（vendor=%s port=%d）", f.Vendor, f.Port)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": authURL})
 }
 
