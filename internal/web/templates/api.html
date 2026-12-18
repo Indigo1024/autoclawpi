@@ -29,28 +29,28 @@
 {{if .APIKeys}}
 <div style="display:grid;gap:10px">
   {{range .APIKeys}}
-  <div class="card" style="padding:18px 18px 16px">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px 16px;flex-wrap:wrap">
-      <div style="min-width:0;flex:1">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:6px">
-          <span style="font-weight:700;font-size:15px">{{.Name}}</span>
-          {{if .Enabled}}<span class="badge badge-success"><i class="fas fa-circle" style="font-size:7px"></i> 启用中</span>
-          {{else}}<span class="badge badge-danger"><i class="fas fa-circle" style="font-size:7px"></i> 已停用</span>{{end}}
-        </div>
-        {{if .Note}}<div style="font-size:12.5px;color:#64748b;margin-top:8px;line-height:1.5">{{.Note}}</div>{{end}}
-        <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
-          <code class="mono" style="font-size:12px;color:#cbd5e1;flex:1;min-width:0;background:rgba(0,0,0,.28);border-radius:8px;padding:8px 10px;word-break:break-all;line-height:1.6">{{.Key}}</code>
-          <button class="btn btn-ghost" style="padding:8px 10px;font-size:12px;flex-shrink:0" onclick="copyText('{{.Key}}',this)" title="复制密钥"><i class="fas fa-copy"></i></button>
-        </div>
-        <div class="key-meta-row">
-          <span><i class="fas fa-clock"></i> 创建 {{.CreatedAt}}</span>
-          {{if .LastUsedAt}}<span><i class="fas fa-clock-rotate-left"></i> 最近使用 {{.LastUsedAt}}</span>{{end}}
-          <span><i class="fas fa-paper-plane"></i> 请求 {{.ReqCount}} 次</span>
-          <span><i class="fas fa-coins"></i> 用量 {{.TotalTokens}} tokens</span>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;margin-top:12px">
+  <div class="card key-card" style="padding:16px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:6px">
+      <span style="font-weight:700;font-size:15px">{{.Name}}</span>
+      {{if .Enabled}}<span class="badge badge-success"><i class="fas fa-circle" style="font-size:7px"></i> 启用中</span>
+      {{else}}<span class="badge badge-danger"><i class="fas fa-circle" style="font-size:7px"></i> 已停用</span>{{end}}
+      {{if .Note}}<span style="font-size:12.5px;color:#64748b">{{.Note}}</span>{{end}}
+    </div>
+    <div class="key-line">
+      <code class="mono key-value" data-key="{{.Key}}" data-hidden="0">{{.Key}}</code>
+    </div>
+    <div class="key-meta-row">
+      <span><i class="fas fa-clock"></i> 创建 {{.CreatedAt}}</span>
+      {{if .LastUsedAt}}<span><i class="fas fa-clock-rotate-left"></i> 最近使用 {{.LastUsedAt}}</span>{{end}}
+      <span><i class="fas fa-paper-plane"></i> 请求 {{.ReqCount}} 次</span>
+      <span><i class="fas fa-coins"></i> 用量 {{.TotalTokens}} tokens</span>
+    </div>
+    <div class="key-actions">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="btn btn-ghost key-btn" onclick="toggleKeyVisible(this)" title="显示/隐藏"><i class="fas fa-eye-slash"></i></button>
         <button class="btn btn-ghost" style="padding:8px 12px;font-size:12px" onclick="copyText('{{.Key}}',this)"><i class="fas fa-copy"></i>复制</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
         <button class="btn btn-ghost" style="padding:8px 12px;font-size:12px" onclick="toggleKey({{.ID}},{{if .Enabled}}false{{else}}true{{end}},this)">
           <i class="fas {{if .Enabled}}fa-pause{{else}}fa-play{{end}}"></i>{{if .Enabled}}停用{{else}}启用{{end}}
         </button>
@@ -86,6 +86,30 @@
 </div>
 
 <script>
+function toggleKeyVisible(btn){
+  var card = btn.closest('.key-card'), code = card.querySelector('.key-value');
+  var real = code.dataset.key, hidden = code.dataset.hidden === '1';
+  code.dataset.hidden = hidden ? '0' : '1';
+  code.textContent = hidden ? real : real.slice(0, 8) + '••••••••••••••••••••••••••••••••••';
+  btn.innerHTML = hidden ? '<i class="fas fa-eye-slash"></i>' : '<i class="fas fa-eye"></i>';
+  fitLine(code, 12);
+}
+// 横向自适应：字太多就缩字号，保证整行不折、不截断
+function fitLine(el, base){
+  var size = base;
+  el.style.fontSize = size + 'px';
+  var guard = 0;
+  while (el.scrollWidth > el.clientWidth + 1 && size > 8 && guard++ < 60) {
+    size -= 0.5;
+    el.style.fontSize = size + 'px';
+  }
+}
+function fitAllKeyText(){
+  document.querySelectorAll('.key-value').forEach(function(el){ fitLine(el, 12); });
+  document.querySelectorAll('.key-meta-row').forEach(function(el){ fitLine(el, 12.5); });
+}
+window.addEventListener('resize', fitAllKeyText);
+document.addEventListener('DOMContentLoaded', fitAllKeyText);
 function openCreate(){ document.getElementById('create-modal').style.display='flex'; document.getElementById('new-name').focus(); }
 function closeCreate(){ document.getElementById('create-modal').style.display='none'; document.getElementById('new-name').value=''; document.getElementById('new-note').value=''; }
 function submitCreate(){
