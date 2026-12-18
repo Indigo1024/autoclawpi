@@ -60,8 +60,10 @@
 ```bash
 git clone https://github.com/Indigo1024/autoclawpi.git
 cd autoclawpi
-go build -o ~/.local/bin/autoclawpi ./cmd/autoclawpi
+go build -ldflags "-X main.version=v1.0.0" -o ~/.local/bin/autoclawpi ./cmd/autoclawpi
 ```
+
+`-ldflags` 里的版本号写成你实际使用或构建的版本即可（版本号规则见下方「版本号」一节）；不带 `-ldflags` 直接 `go build` 也能用，只是 `autoclawpi version` 会显示 `dev`。
 
 ### 运行
 
@@ -369,6 +371,32 @@ rate_limit_burst   ≈ 3 × 账号数
 - **Token 管理**：后台自动续期让 access token 始终保持新鲜，401 时兜底刷新
 - **可观测**：实时日志、费用统计、健康检查
 - **响应式**：可折叠侧栏，自适应排版
+
+---
+
+## 版本号
+
+版本号采用 `v主.次.修订` 的格式，例如 `v1.0.0`：
+
+- 主版本：有大改动或用法不兼容时加一
+- 次版本：加了新功能时加一
+- 修订号：修 bug、改文档时加一
+
+每个发布版本在 GitHub 上都有一个对应的 tag 和 Release，可在仓库的 Releases 页面查看，里面有这个版本改了什么。
+
+查看当前程序版本：
+
+```bash
+autoclawpi version
+```
+
+版本号在编译时写入，发布版构建命令：
+
+```bash
+go build -ldflags "-X main.version=v1.0.0" -o autoclawpi ./cmd/autoclawpi
+```
+
+不带 `-ldflags` 编译出来显示 `dev`，说明不是某个正式发布版。
 
 ---
 

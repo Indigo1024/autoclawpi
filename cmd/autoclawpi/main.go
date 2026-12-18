@@ -23,6 +23,7 @@ import (
 	"github.com/hirotomasato/autoclawpi/internal/web"
 )
 
+// version 在构建时通过 -ldflags "-X main.version=v1.2.3" 注入，直接 go build 时为 dev。
 var version = "dev"
 
 const usage = `autoclawpi — AutoClaw 国际版 OpenAI 兼容反代与面板
