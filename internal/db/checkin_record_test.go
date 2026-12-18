@@ -30,3 +30,20 @@ func TestRecordCheckinResultNoDoubleCredit(t *testing.T) {
 		t.Fatalf("points=%d want 200 (done 不应重复加分)", a.Points)
 	}
 }
+
+func TestRecordCheckinResultDoneNoDuplicateRows(t *testing.T) {
+	Init(t.TempDir())
+	defer Close()
+	id, _ := AddAccount("b", "tok", "rt", "zai", "", "", "")
+	card := &checkin.Part{Outcome: "done", Credit: 200}
+	RecordCheckinResult(id, "", checkin.Result{Outcome: "done", Credit: 200, Card: card})
+	RecordCheckinResult(id, "", checkin.Result{Outcome: "done", Credit: 200, Card: card})
+	RecordCheckinResult(id, "", checkin.Result{Outcome: "done", Credit: 200, Card: card})
+	logs, _ := ListCheckinLog(id, 10)
+	if len(logs) != 1 {
+		t.Fatalf("logs=%d want 1 (done 重复不应新增行)", len(logs))
+	}
+	if a, _ := GetAccount(id); a.Points != 0 {
+		t.Fatalf("points=%d want 0", a.Points)
+	}
+}

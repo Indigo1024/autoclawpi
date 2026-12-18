@@ -956,8 +956,10 @@ func (s *Server) handleAccountsImport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := db.ListAccounts()
+	logs, _ := db.ListRecentCheckinLogs(50)
 	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
 		"Accounts":       accounts,
+		"CheckinLogs":    logs,
 		"AutoCheckin":    AutoCheckinEnabled(),
 		"AutoLastRun":    autoCheckinLastRunText(),
 	})
@@ -975,11 +977,21 @@ func (s *Server) handleCheckinAuto(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCheckinRun(w http.ResponseWriter, r *http.Request) {
 	results := s.runCheckinAll(r.Context(), false)
-	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
+	logs, _ := db.ListRecentCheckinLogs(50)
+	// 手动点击后只返回日志面板片段（htmx outerHTML 替换 #checkin-logbox）
+	s.renderFragment(w, "checkin_logbox", "checkin_logbox", map[string]any{
 		"Results":     results,
-		"AutoCheckin": AutoCheckinEnabled(),
-		"AutoLastRun": autoCheckinLastRunText(),
+		"CheckinLogs": logs,
 	})
+}
+
+// renderFragment 渲染模板里单个 define 片段（用于 htmx 局部刷新）。
+func (s *Server) renderFragment(w http.ResponseWriter, name, define string, data map[string]any) {
+	tmpl := template.Must(template.New("").Funcs(templateFuncs()).Parse(s.tmplStr("checkin.html")))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := tmpl.ExecuteTemplate(w, define, data); err != nil {
+		http.Error(w, err.Error(), 500)
+	}
 }
 
 func ifEmpty(s, fallback string) string {

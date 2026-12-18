@@ -32,7 +32,9 @@ func recordPart(accountID int64, date, taskID, deviceID string, p *checkin.Part)
 	}
 	if existing, _ := GetCheckinLog(accountID, date, taskID); existing != nil {
 		if existing.Status == "success" || existing.Status == "already" {
-			if p.Outcome != "claimed" && p.Outcome != "done" {
+			// 当天已有成功记录：claimed 可以追加一条新的成功；done 只是重复确认，
+			// 不再新增一行（否则反复点签到日志会堆重复行）；其余失败/无活动忽略。
+			if p.Outcome != "claimed" {
 				return
 			}
 		}

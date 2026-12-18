@@ -248,8 +248,27 @@ func ListCheckinLog(accountID int64, limit int) ([]CheckinLog, error) {
 	return logs, nil
 }
 
-// --- Config ---
+// ListRecentCheckinLogs mengembalikan log check-in terbaru semua akun
+// (dipakai panel log di halaman /checkin).
+func ListRecentCheckinLogs(limit int) ([]CheckinLog, error) {
+	rows, err := DB.Query(`SELECT id, account_id, date, task_id, points, status, device_id, created_at FROM checkin_log ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
+	var logs []CheckinLog
+	for rows.Next() {
+		var l CheckinLog
+		if err := rows.Scan(&l.ID, &l.AccountID, &l.Date, &l.TaskID, &l.Points, &l.Status, &l.DeviceID, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		logs = append(logs, l)
+	}
+	return logs, rows.Err()
+}
+
+// --- Config ---
 // GetConfig mengambil nilai konfigurasi.
 func GetConfig(key string) (string, error) {
 	row := DB.QueryRow(`SELECT value FROM config WHERE key = ?`, key)
