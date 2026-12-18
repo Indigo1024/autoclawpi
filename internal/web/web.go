@@ -43,6 +43,9 @@ type Server struct {
 	// oauthMu/oauthFlow 保护面板内进行中的国际版 OAuth 登录（同时只允许一个）。
 	oauthMu   sync.Mutex
 	oauthFlow *oauth.Flow
+
+	// apiHandler 是 /v1/* 的 handler（测试面板内部调用，不经过网络）。
+	apiHandler http.Handler
 }
 
 // Option untuk konfigurasi web panel.
@@ -56,6 +59,11 @@ func WithPassword(pwd string) Option {
 // WithAPIKey menyimpan API key untuk fetch models internal.
 func WithAPIKey(key string) Option {
 	return func(s *Server) { s.apiKey = key }
+}
+
+// WithAPIHandler 注入 /v1/* 的 handler，供 API 测试面板内部发起真实调用。
+func WithAPIHandler(h http.Handler) Option {
+	return func(s *Server) { s.apiHandler = h }
 }
 
 // New membuat web panel server baru.
@@ -100,6 +108,8 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/api/create", s.authMiddleware(s.handleAPICreate))
 	s.mux.HandleFunc("/api/toggle", s.authMiddleware(s.handleAPIToggle))
 	s.mux.HandleFunc("/api/delete", s.authMiddleware(s.handleAPIDelete))
+	s.mux.HandleFunc("/api/test/info", s.authMiddleware(s.handleAPITestInfo))
+	s.mux.HandleFunc("/api/test/chat", s.authMiddleware(s.handleAPITestChat))
 	s.mux.HandleFunc("/docs", s.authMiddleware(s.handleDocs))
 	s.mux.HandleFunc("/health", s.authMiddleware(s.handleHealth))
 	s.mux.HandleFunc("/health/run", s.authMiddleware(s.handleHealthRun))

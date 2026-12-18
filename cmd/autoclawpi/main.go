@@ -128,6 +128,7 @@ func cmdServe(args []string) error {
 	if cfg.APIKey != "" {
 		webOpts = append(webOpts, web.WithAPIKey(cfg.APIKey))
 	}
+	webOpts = append(webOpts, web.WithAPIHandler(apiHandler))
 	webHandler := web.New(cl, webOpts...)
 
 	// Merge: web panel di path /, API di /v1/ dan /healthz
