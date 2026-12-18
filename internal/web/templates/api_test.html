@@ -1,0 +1,143 @@
+{{define "content"}}
+{{/* API 测试面板：选密钥 + 选模型 + 输入内容 → 看输出 */}}
+<div class="row" style="margin-bottom:14px;align-items:flex-start">
+  <div>
+    <h1 class="page-title">测试</h1>
+    <p class="page-sub">选密钥和模型，真实调用一次看输出</p>
+  </div>
+  <button class="btn btn-ghost" style="font-size:12px;padding:8px 12px" onclick="reloadTestInfo()"><i class="fas fa-rotate"></i>刷新可选</button>
+</div>
+
+<div id="api-test">
+
+  <div class="glass" style="padding:16px">
+    <div class="split-grid" style="margin-top:0">
+      <div>
+        <label style="display:block;font-size:12px;color:#64748b;font-weight:600;margin-bottom:6px">API 密钥</label>
+        <select id="test-key" onchange="testKeyChanged()"></select>
+        <div id="test-key-hint" style="font-size:11.5px;color:#64748b;margin-top:5px"></div>
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;color:#64748b;font-weight:600;margin-bottom:6px">模型（来自上游模型目录）</label>
+        <select id="test-model"></select>
+        <div id="test-model-hint" style="font-size:11.5px;color:#64748b;margin-top:5px"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:14px">
+      <label style="display:block;font-size:12px;color:#64748b;font-weight:600;margin-bottom:6px">输入内容</label>
+      <textarea id="test-prompt" rows="4" placeholder="例如：用一句话介绍你自己" style="resize:vertical;font-size:13.5px"></textarea>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#94a3b8;cursor:pointer">
+        <input type="checkbox" id="test-stream" checked style="width:15px;height:15px;accent-color:#6366f1"> 流式（stream）
+      </label>
+      <button class="btn btn-primary" id="test-send" style="padding:10px 18px" onclick="sendTest()">
+        <i class="fas fa-paper-plane"></i>发送测试
+      </button>
+    </div>
+
+    <div id="test-status" style="font-size:12.5px;margin-top:12px;display:none"></div>
+
+    <div id="test-output-wrap" style="margin-top:14px;display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+        <span style="font-size:12px;color:#64748b;font-weight:600">输出</span>
+        <div id="test-meta" style="font-size:11.5px;color:#94a3b8;display:flex;gap:12px;flex-wrap:wrap"></div>
+      </div>
+      <div id="test-output" class="mono" style="background:rgba(0,0,0,.3);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.7;color:#e2e8f0;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto">—</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var testInfo = {keys: [], models: []};
+function reloadTestInfo(){
+  var st = document.getElementById('test-status');
+  fetch('/api/test/info').then(function(r){ return r.json(); }).then(function(d){
+    if (!d.ok) { showTestStatus('加载失败：' + (d.msg || ''), true); return; }
+    testInfo.keys = d.keys || []; testInfo.models = d.models || [];
+    var ks = document.getElementById('test-key'), ms = document.getElementById('test-model');
+    var prevK = ks.value, prevM = ms.value;
+    ks.innerHTML = '';
+    testInfo.keys.forEach(function(k){
+      var o = document.createElement('option');
+      o.value = k.is_master ? 'master' : String(k.id);
+      o.textContent = k.name + (k.enabled ? '' : '（已停用）') + (k.is_master ? '' : ' · ' + k.key.slice(0, 10) + '…');
+      o.dataset.key = k.key; o.dataset.enabled = k.enabled ? '1' : '0'; o.dataset.id = k.is_master ? '0' : String(k.id);
+      if (!k.enabled && !k.is_master) o.disabled = true;
+      ks.appendChild(o);
+    });
+    if (prevK) ks.value = prevK;
+    ms.innerHTML = '';
+    if (testInfo.models.length === 0) {
+      var o = document.createElement('option'); o.value = ''; o.textContent = '（还没有模型，去总览页刷新模型）'; ms.appendChild(o);
+    }
+    testInfo.models.forEach(function(m){
+      var o = document.createElement('option'); o.value = m.id;
+      o.textContent = m.name + '  (' + m.id + ')';
+      ms.appendChild(o);
+    });
+    if (prevM) ms.value = prevM;
+    testKeyChanged(); testModelChanged();
+  }).catch(function(e){ showTestStatus('加载失败：' + e.message, true); });
+}
+function testKeyChanged(){
+  var ks = document.getElementById('test-key'), o = ks.options[ks.selectedIndex];
+  var hint = document.getElementById('test-key-hint');
+  hint.textContent = o ? (o.dataset.enabled === '1' ? '将使用：' + o.dataset.key : '这把密钥已停用，启用后才能测试') : '';
+}
+function testModelChanged(){
+  var ms = document.getElementById('test-model'), o = ms.options[ms.selectedIndex];
+  var hint = document.getElementById('test-model-hint');
+  if (!o || !o.value) { hint.textContent = ''; return; }
+  var m = testInfo.models.filter(function(x){ return x.id === o.value; })[0];
+  hint.textContent = m ? (m.context_window ? ('上下文 ' + m.context_window + ' · ') : '') + '倍率 ' + (m.credit_factor || 1) : '';
+}
+function showTestStatus(text, isErr){
+  var el = document.getElementById('test-status');
+  el.style.display = text ? '' : 'none';
+  el.style.color = isErr ? '#f87171' : '#94a3b8';
+  el.textContent = text || '';
+}
+function sendTest(){
+  var ks = document.getElementById('test-key'), selK = ks.options[ks.selectedIndex];
+  var model = document.getElementById('test-model').value;
+  var prompt = document.getElementById('test-prompt').value;
+  var stream = document.getElementById('test-stream').checked;
+  var btn = document.getElementById('test-send');
+  if (!selK) { showTestStatus('请先选择 API 密钥', true); return; }
+  if (selK.dataset.enabled !== '1') { showTestStatus('这把密钥已停用，请先启用再测试', true); return; }
+  if (!model) { showTestStatus('请选择模型', true); return; }
+  if (!prompt.trim()) { showTestStatus('请输入要发送的内容', true); return; }
+  var payload = {key_id: Number(selK.dataset.id), key: selK.dataset.key, model: model, prompt: prompt, stream: stream};
+  btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>请求中…';
+  showTestStatus('正在调用 ' + model + ' …', false);
+  var wrap = document.getElementById('test-output-wrap');
+  var out = document.getElementById('test-output'), meta = document.getElementById('test-meta');
+  wrap.style.display = ''; out.textContent = ''; out.style.color = '#e2e8f0'; meta.innerHTML = '';
+  var t0 = performance.now();
+  fetch('/api/test/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i>发送测试';
+      if (!d.ok) { showTestStatus(d.msg || '测试失败', true); out.textContent = ''; wrap.style.display = 'none'; return; }
+      showTestStatus('调用成功', false);
+      out.textContent = d.content || '（空响应）';
+      var bits = ['耗时 ' + d.elapsed_ms + ' ms'];
+      if (d.usage) {
+        if (d.usage.prompt_tokens) bits.push('输入 ' + d.usage.prompt_tokens + ' tokens');
+        if (d.usage.completion_tokens) bits.push('输出 ' + d.usage.completion_tokens + ' tokens');
+        if (d.usage.total_tokens) bits.push('合计 ' + d.usage.total_tokens + ' tokens');
+      }
+      meta.innerHTML = bits.map(function(x){ return '<span>' + x + '</span>'; }).join('');
+    })
+    .catch(function(e){
+      btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i>发送测试';
+      showTestStatus('请求失败：' + e.message, true);
+    });
+}
+document.addEventListener('DOMContentLoaded', reloadTestInfo);
+if (document.readyState === 'complete' || document.readyState === 'interactive') { reloadTestInfo(); }
+</script>
+{{end}}

@@ -16,6 +16,11 @@ import (
 // API 测试面板：在合规的同一套 /v1 handler 上，用选中的密钥 + 选中的模型
 // 发一条真实 chat completion，把回复、耗时、token 用量返回给页面。
 
+// handleAPITestPage 渲染独立的「测试」页面（侧栏 /api/test）。
+func (s *Server) handleAPITestPage(w http.ResponseWriter, r *http.Request) {
+	s.renderTemplate(w, "api_test.html", "api_test", map[string]any{})
+}
+
 // handleAPITestModels 返回测试面板可选的模型（总览页同一份目录缓存）与密钥列表。
 func (s *Server) handleAPITestInfo(w http.ResponseWriter, r *http.Request) {
 	keys, _ := db.ListAPIKeys()

@@ -105,6 +105,7 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/settings/apikey", s.authMiddleware(s.handleSettingsAPIKey))
 	s.mux.HandleFunc("/settings/apikey/delete", s.authMiddleware(s.handleSettingsAPIKeyDelete))
 	s.mux.HandleFunc("/api", s.authMiddleware(s.handleAPIPage))
+	s.mux.HandleFunc("/api/test", s.authMiddleware(s.handleAPITestPage))
 	s.mux.HandleFunc("/api/create", s.authMiddleware(s.handleAPICreate))
 	s.mux.HandleFunc("/api/toggle", s.authMiddleware(s.handleAPIToggle))
 	s.mux.HandleFunc("/api/delete", s.authMiddleware(s.handleAPIDelete))
@@ -260,6 +261,8 @@ func pageTitle(page string) string {
 		return "请求日志"
 	case "api":
 		return "API 密钥"
+	case "api_test":
+		return "测试"
 	default:
 		return "autoclawpi"
 	}
