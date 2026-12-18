@@ -428,13 +428,53 @@ func logUsage(acctID int64, model string, body []byte, apiKeyID int64) {
 	})
 }
 
-// verifiedModelIDs adalah model yang sudah diverifikasi bisa inference (2026-09-05).
-var verifiedModelIDs = []string{"auto", "auto-fast", "glm-5-turbo", "glm-5.3", "glm-5.3-flash", "deepseek-v4-pro", "deepseek-v4-flash"}
+// fallbackModelIDs 是上游目录完全拉不到时的兜底（老版本上游列表）。
+var fallbackModelIDs = []string{"zai_auto", "zai_auto-fast", "zai_glm-5.4", "zaicoding_glm-5.3", "zai_glm-5.3-flash"}
+
+// liveModelIDs 从启用账号的上游 autoclaw-model-config 实时拉取可用模型；
+// 全部账号都失败才退回 fallbackModelIDs。
+func (s *Server) liveModelIDs(ctx context.Context) []string {
+	accounts, _ := db.ListAccounts()
+	ctx2, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	seen := map[string]bool{}
+	ids := make([]string, 0, 8)
+	for _, a := range accounts {
+		if !a.Active || a.AccessToken == "" {
+			continue
+		}
+		acct := a
+		list, err := s.cl.Catalog(ctx2, acct.AccessToken)
+		if err != nil {
+			if _, rerr := s.refreshToken(&acct); rerr == nil {
+				_ = db.UpdateAccount(&acct)
+				list, err = s.cl.Catalog(ctx2, acct.AccessToken)
+			}
+			if err != nil {
+				continue
+			}
+		}
+		for _, m := range list {
+			if m.ID != "" && !seen[m.ID] {
+				seen[m.ID] = true
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(ids) > 0 {
+			break
+		}
+	}
+	if len(ids) == 0 {
+		return fallbackModelIDs
+	}
+	return ids
+}
 
 // handleModels menangani /v1/models.
-func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
-	models := make([]map[string]any, 0, len(verifiedModelIDs))
-	for _, m := range verifiedModelIDs {
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	ids := s.liveModelIDs(r.Context())
+	models := make([]map[string]any, 0, len(ids))
+	for _, m := range ids {
 		models = append(models, map[string]any{"id": m, "object": "model", "created": 1, "owned_by": "autoclaw"})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": models})
@@ -443,7 +483,7 @@ func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
 // handleModelDetail menangani GET /v1/models/{id}.
 func (s *Server) handleModelDetail(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/v1/models/")
-	for _, m := range verifiedModelIDs {
+	for _, m := range s.liveModelIDs(r.Context()) {
 		if m == id {
 			writeJSON(w, 200, map[string]any{"id": id, "object": "model", "created": 1, "owned_by": "autoclaw"})
 			return
