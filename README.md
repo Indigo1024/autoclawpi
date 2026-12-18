@@ -374,8 +374,8 @@ rate_limit_burst   ≈ 3 × 账号数
 
 ## 许可证
 
-masantoid，详见 [LICENSE](LICENSE) 文件。
+masantoid License，详见 [LICENSE](LICENSE) 文件。原版由 masanto 构建，本仓库是在其基础上的修改版。
 
 ---
 
-*由 masanto 构建*
+*原版由 masanto 构建 · 修改版维护者 Indigo1024*
