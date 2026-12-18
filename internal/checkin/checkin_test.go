@@ -198,3 +198,33 @@ func TestCardInactiveWhenHidden(t *testing.T) {
 		t.Fatalf("merged=%s want done", res.Outcome)
 	}
 }
+
+// task-complete 返回 404（2026-12-18 起上游下线）时，每日签到记 inactive，
+// 由连续签到卡片决定当天结果，不能把整次签到判成 failed。
+func TestTaskComplete404FallsBackToCard(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/userapi/v1/user-info":
+			w.Write([]byte(`{"code":0}`))
+		case "/autoclaw-proxy/proxy/autoclaw-task-list":
+			w.Write([]byte(`{"code":0,"data":[{"task_id":"daily_signin","status":"incomplete","reward_points":400}]}`))
+		case "/autoclaw-proxy/proxy/autoclaw-task-complete":
+			http.NotFound(w, r)
+		case "/asset-operation/api/v1/checkin/card":
+			w.Write([]byte(`{"code":0,"data":{"biz_date":"2026-12-18","card_visible":true,"claim_status":"claimed","claimed_amount":200,"daily":{"streak":{"current_streak_days":4}}}}`))
+		}
+	}))
+	defer srv.Close()
+	cl := client.New(srv.URL+"/autoclaw-proxy/proxy/autoclaw", srv.URL)
+	cl.HTTP = srv.Client()
+	res := New(cl).Run(context.Background(), Account{ID: 5, AccessToken: "t"}, Opts{})
+	if res.Task == nil || res.Task.Outcome != "inactive" {
+		t.Fatalf("task=%+v want inactive", res.Task)
+	}
+	if res.Card == nil || res.Card.Outcome != "done" || res.Card.Credit != 200 {
+		t.Fatalf("card=%+v want done credit 200", res.Card)
+	}
+	if res.Outcome != "done" || res.Credit != 200 {
+		t.Fatalf("merged outcome=%s credit=%d want done/200", res.Outcome, res.Credit)
+	}
+}
