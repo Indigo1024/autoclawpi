@@ -80,22 +80,46 @@ func (s *Server) wrapAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		corsHeaders(w.Header())
-		if s.apiKey != "" {
-			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			got = strings.TrimSpace(got)
-			if got == "" {
-				got = strings.TrimSpace(r.Header.Get("x-api-key"))
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		got = strings.TrimSpace(got)
+		if got == "" {
+			got = strings.TrimSpace(r.Header.Get("x-api-key"))
+		}
+		if got == "" {
+			got = strings.TrimSpace(r.Header.Get("api-key"))
+		}
+		// 面板里创建的 API Key（/api 页面）优先匹配；同时兼容启动参数里的主 key。
+		keyID := int64(0)
+		if got != "" {
+			if k, err := db.FindEnabledAPIKey(got); err == nil && k != nil {
+				keyID = k.ID
+				db.TouchAPIKey(k.ID)
 			}
-			if got == "" {
-				got = strings.TrimSpace(r.Header.Get("api-key"))
-			}
-			if got != s.apiKey {
+		}
+		// 需要鉴权的条件：配置了主 key，或面板里至少存在一把启用的 key。
+		needAuth := s.apiKey != "" || db.HasEnabledAPIKeys()
+		if needAuth {
+			if keyID == 0 && (s.apiKey == "" || got != s.apiKey) {
 				writeOpenAIError(w, 401, "invalid_api_key", "本地 API Key 不正确")
 				return
 			}
 		}
+		if keyID > 0 {
+			r = r.WithContext(context.WithValue(r.Context(), ctxAPIKeyID, keyID))
+		}
 		next(w, r)
 	}
+}
+
+type ctxKey string
+
+const ctxAPIKeyID ctxKey = "api_key_id"
+
+func apiKeyIDFrom(ctx context.Context) int64 {
+	if v, ok := ctx.Value(ctxAPIKeyID).(int64); ok {
+		return v
+	}
+	return 0
 }
 
 // handleChat menangani /v1/chat/completions.
@@ -295,7 +319,7 @@ func (s *Server) forward(ctx context.Context, acct db.Account, route string, bod
 	w.Write(cleaned)
 
 	// Log token usage
-	go logUsage(acct.ID, route, rawBody)
+	go logUsage(acct.ID, route, rawBody, apiKeyIDFrom(ctx))
 
 	return statusCode, ct, nil, nil
 }
@@ -348,7 +372,7 @@ func stripNonStandard(body []byte) []byte {
 }
 
 // logUsage parse response body dan catat ke database.
-func logUsage(acctID int64, model string, body []byte) {
+func logUsage(acctID int64, model string, body []byte, apiKeyID int64) {
 	// Strip ALL WAF prefixes
 	for bytes.Contains(body, []byte(`"message":"forbidden"`)) {
 		idx := bytes.Index(body, []byte(`"message":"forbidden"`))
@@ -395,6 +419,7 @@ func logUsage(acctID int64, model string, body []byte) {
 		Cost:             cost,
 		Status:           status,
 		Error:            errMsg,
+		APIKeyID:         apiKeyID,
 	})
 }
 

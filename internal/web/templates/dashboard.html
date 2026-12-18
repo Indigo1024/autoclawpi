@@ -86,4 +86,61 @@
   </div>
   {{end}}
 </div>
+
+{{/* 模型目录：从各启用账号拉取上游 autoclaw-model-config 聚合 */}}
+<div class="row" style="margin:22px 0 12px;align-items:center">
+  <div>
+    <h2 style="font-size:16px;font-weight:700">模型列表</h2>
+    <div style="font-size:12px;color:#64748b;margin-top:2px">
+      当前账号可用的模型{{if .ModelUpdatedAt}} · 更新于 {{.ModelUpdatedAt}}{{end}}
+    </div>
+  </div>
+  <button class="btn btn-ghost" style="font-size:12px;padding:7px 12px" onclick="refreshModels(this)">
+    <i class="fas fa-rotate"></i>刷新模型
+  </button>
+</div>
+<div id="models-msg" style="font-size:12px;margin-bottom:8px;display:none"></div>
+<div id="model-catalog" style="display:grid;gap:8px">
+  {{range .ModelCatalog}}
+  <div class="glass" style="padding:12px 14px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div style="min-width:0;flex:1">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-weight:600;font-size:14px">{{.Name}}</span>
+        {{if .Reasoning}}<span class="badge badge-info"><i class="fas fa-brain"></i> 推理</span>{{end}}
+        {{if .Image}}<span class="badge badge-success"><i class="fas fa-image"></i> 图片</span>{{end}}
+        {{if .CreditRate}}<span class="badge" style="background:rgba(245,158,11,.12);color:#fbbf24">×{{printf "%.2f" .CreditRate}} 积分倍率</span>{{end}}
+      </div>
+      <div class="mono" style="font-size:11.5px;color:#64748b;margin-top:4px;word-break:break-all">{{.ID}}</div>
+      {{if .AccountList}}<div style="font-size:11.5px;color:#475569;margin-top:3px">可用账号：{{range $i, $a := .AccountList}}{{if $i}}、{{end}}{{$a}}{{end}}</div>{{end}}
+    </div>
+    {{if .Context}}<div style="font-size:11.5px;color:#94a3b8;text-align:right;flex-shrink:0">
+      <div>上下文 {{.Context}}</div>{{if .MaxTokens}}<div>最大输出 {{.MaxTokens}}</div>{{end}}
+    </div>{{end}}
+  </div>
+  {{else}}
+  <div class="glass" style="padding:26px 20px;text-align:center;color:#64748b;font-size:13px">
+    <i class="fas fa-cubes" style="font-size:30px;color:#2a2a32;display:block;margin-bottom:10px"></i>
+    还没有拉取到模型。<button class="btn btn-primary" style="font-size:12px;padding:6px 12px;margin-left:6px" onclick="refreshModels(this)"><i class="fas fa-rotate"></i>拉取模型</button>
+  </div>
+  {{end}}
+</div>
+
+<script>
+function refreshModels(btn) {
+  var msg = document.getElementById('models-msg');
+  btn.disabled = true;
+  var old = btn.innerHTML;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>拉取中…';
+  msg.style.display = 'none';
+  fetch('/models/refresh', {method:'POST'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      btn.disabled = false; btn.innerHTML = old;
+      if (!d.ok) { msg.style.display=''; msg.style.color='#f87171'; msg.textContent = '刷新失败：' + (d.msg || '未知错误'); return; }
+      msg.style.display=''; msg.style.color='#34d399'; msg.textContent = '已刷新，共 ' + d.count + ' 个模型';
+      location.reload();
+    })
+    .catch(function(e){ btn.disabled = false; btn.innerHTML = old; msg.style.display=''; msg.style.color='#f87171'; msg.textContent='刷新失败：' + e.message; });
+}
+</script>
 {{end}}

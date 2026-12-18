@@ -1,0 +1,126 @@
+{{define "content"}}
+<div class="row" style="margin-bottom:14px;align-items:flex-start">
+  <div>
+    <h1 class="page-title">API 密钥</h1>
+    <p class="page-sub">管理 OpenAI 兼容接口的访问密钥</p>
+  </div>
+  <button class="btn btn-primary" onclick="openCreate()"><i class="fas fa-plus"></i>创建密钥</button>
+</div>
+
+<div class="card" style="margin-bottom:16px;padding:14px 16px">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div style="min-width:0">
+      <div style="font-size:12px;color:#64748b;font-weight:600">接口地址</div>
+      <div class="mono" style="font-size:12.5px;color:#cbd5e1;word-break:break-all;margin-top:2px">{{.BaseURL}}</div>
+    </div>
+    <button class="btn btn-ghost" style="padding:7px 12px;font-size:12px" onclick="copyText('{{.BaseURL}}',this)"><i class="fas fa-copy"></i>复制</button>
+  </div>
+  {{if .MasterKey}}
+  <div style="border-top:1px solid rgba(255,255,255,.06);margin-top:12px;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div style="min-width:0">
+      <div style="font-size:12px;color:#64748b;font-weight:600">主密钥（启动参数）</div>
+      <div class="mono" style="font-size:12.5px;color:#cbd5e1;word-break:break-all;margin-top:2px" data-secret>{{.MasterKey}}</div>
+    </div>
+    <button class="btn btn-ghost" style="padding:7px 12px;font-size:12px" onclick="copyText('{{.MasterKey}}',this)"><i class="fas fa-copy"></i>复制</button>
+  </div>
+  {{end}}
+</div>
+
+{{if .APIKeys}}
+<div style="display:grid;gap:10px">
+  {{range .APIKeys}}
+  <div class="card" style="padding:14px 16px">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div style="min-width:0;flex:1">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-weight:600;font-size:14px">{{.Name}}</span>
+          {{if .Enabled}}<span class="badge badge-success"><i class="fas fa-circle" style="font-size:7px"></i> 启用中</span>
+          {{else}}<span class="badge badge-danger"><i class="fas fa-circle" style="font-size:7px"></i> 已停用</span>{{end}}
+          {{if .Note}}<span style="font-size:12px;color:#64748b">{{.Note}}</span>{{end}}
+        </div>
+        <div class="mono" style="font-size:12px;color:#94a3b8;margin-top:6px;word-break:break-all">{{.Key}}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:8px;display:flex;gap:14px;flex-wrap:wrap">
+          <span><i class="fas fa-clock"></i> 创建 {{.CreatedAt}}</span>
+          {{if .LastUsedAt}}<span><i class="fas fa-clock-rotate-left"></i> 最近使用 {{.LastUsedAt}}</span>{{end}}
+          <span><i class="fas fa-paper-plane"></i> 请求 {{.ReqCount}} 次</span>
+          <span><i class="fas fa-coins"></i> 用量 {{.TotalTokens}} tokens</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+        <button class="btn btn-ghost" style="padding:7px 10px;font-size:12px" onclick="copyText('{{.Key}}',this)"><i class="fas fa-copy"></i>复制</button>
+        <button class="btn btn-ghost" style="padding:7px 10px;font-size:12px" onclick="toggleKey({{.ID}},{{if .Enabled}}false{{else}}true{{end}},this)">
+          <i class="fas {{if .Enabled}}fa-pause{{else}}fa-play{{end}}"></i>{{if .Enabled}}停用{{else}}启用{{end}}
+        </button>
+        <button class="btn btn-danger" style="padding:7px 10px;font-size:12px" onclick="deleteKey({{.ID}},'{{.Name}}',this)"><i class="fas fa-trash"></i></button>
+      </div>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{else}}
+<div class="card" style="padding:36px 20px;text-align:center">
+  <i class="fas fa-key" style="font-size:40px;color:#2a2a32;margin-bottom:12px"></i>
+  <div style="font-size:16px;font-weight:600;margin-bottom:8px">还没有创建密钥</div>
+  <p style="color:#64748b;font-size:13px;margin-bottom:16px">创建一把密钥后，客户端用 <code class="mono" style="color:#cbd5e1">Authorization: Bearer sk-...</code> 调用 <code class="mono" style="color:#cbd5e1">/v1/chat/completions</code></p>
+  <button class="btn btn-primary" onclick="openCreate()"><i class="fas fa-plus"></i>创建密钥</button>
+</div>
+{{end}}
+
+{{/* 创建弹窗 */}}
+<div id="create-modal" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.6);align-items:center;justify-content:center;padding:16px">
+  <div class="card" style="width:100%;max-width:420px;padding:20px">
+    <div style="font-size:16px;font-weight:700;margin-bottom:14px">创建 API 密钥</div>
+    <div style="display:grid;gap:10px">
+      <input type="text" id="new-name" placeholder="名称（例如：笔记本 / 手机 / 测试脚本）" autocomplete="off">
+      <input type="text" id="new-note" placeholder="备注（可选）" autocomplete="off">
+    </div>
+    <div id="create-msg" style="font-size:12px;color:#f87171;margin-top:10px;display:none"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <button class="btn btn-ghost" onclick="closeCreate()">取消</button>
+      <button class="btn btn-primary" onclick="submitCreate()"><i class="fas fa-check"></i>创建</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function openCreate(){ document.getElementById('create-modal').style.display='flex'; document.getElementById('new-name').focus(); }
+function closeCreate(){ document.getElementById('create-modal').style.display='none'; document.getElementById('new-name').value=''; document.getElementById('new-note').value=''; }
+function submitCreate(){
+  var name=document.getElementById('new-name').value.trim();
+  var msg=document.getElementById('create-msg');
+  if(!name){ msg.style.display=''; msg.textContent='请填写名称'; return; }
+  msg.style.display='none';
+  fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,note:document.getElementById('new-note').value.trim()})})
+  .then(function(r){return r.json()}).then(function(d){
+    if(!d.ok){ msg.style.display=''; msg.textContent=d.msg||'创建失败'; return; }
+    var k=d.key.key;
+    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(k).catch(function(){}); }
+    closeCreate(); location.reload();
+  }).catch(function(e){ msg.style.display=''; msg.textContent='创建失败：'+e.message; });
+}
+function toggleKey(id,enabled,btn){
+  btn.disabled=true;
+  fetch('/api/toggle',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+id+'&enabled='+(enabled?'1':'0')})
+  .then(function(r){return r.json()}).then(function(d){ btn.disabled=false; if(d.ok) location.reload(); else alert(d.msg||'操作失败'); })
+  .catch(function(e){ btn.disabled=false; alert('操作失败：'+e.message); });
+}
+function deleteKey(id,name,btn){
+  if(!confirm('确定删除密钥「'+name+'」？删除后使用它的客户端会立刻 401。')) return;
+  btn.disabled=true;
+  fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+id})
+  .then(function(r){return r.json()}).then(function(d){ btn.disabled=false; if(d.ok) location.reload(); else alert(d.msg||'删除失败'); })
+  .catch(function(e){ btn.disabled=false; alert('删除失败：'+e.message); });
+}
+function copyText(text,btn){
+  function done(){ var old=btn.innerHTML; btn.innerHTML='<i class="fas fa-check"></i>已复制'; setTimeout(function(){btn.innerHTML=old},1500); }
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(fallback); }
+  else fallback();
+  function fallback(){
+    var ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); done(); }catch(e){}
+    document.body.removeChild(ta);
+  }
+}
+document.getElementById('create-modal').addEventListener('click',function(e){ if(e.target===this) closeCreate(); });
+</script>
+{{end}}

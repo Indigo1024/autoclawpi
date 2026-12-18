@@ -123,8 +123,10 @@ func migrate() error {
 		created_at TEXT NOT NULL DEFAULT (datetime('now'))
 	);
 	`
-	_, err := DB.Exec(schema)
-	return err
+	if _, err := DB.Exec(schema); err != nil {
+		return err
+	}
+	return migrateAPIKeys()
 }
 
 // --- Account CRUD ---
@@ -280,11 +282,12 @@ type LogEntry struct {
 	Status           string  `json:"status"`
 	Error            string  `json:"error"`
 	CreatedAt        string  `json:"created_at"`
+	APIKeyID         int64   `json:"api_key_id,omitempty"`
 }
 
 func AddLog(l *LogEntry) (int64, error) {
-	res, err := DB.Exec(`INSERT INTO logs (account_id, model, prompt_tokens, completion_tokens, total_tokens, cost, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-		l.AccountID, l.Model, l.PromptTokens, l.CompletionTokens, l.TotalTokens, l.Cost, l.Status, l.Error)
+	res, err := DB.Exec(`INSERT INTO logs (account_id, model, prompt_tokens, completion_tokens, total_tokens, cost, status, error, created_at, api_key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`,
+		l.AccountID, l.Model, l.PromptTokens, l.CompletionTokens, l.TotalTokens, l.Cost, l.Status, l.Error, l.APIKeyID)
 	if err != nil {
 		return 0, err
 	}

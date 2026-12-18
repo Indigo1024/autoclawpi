@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hirotomasato/autoclawpi/internal/checkin"
 	"github.com/hirotomasato/autoclawpi/internal/client"
 	"github.com/hirotomasato/autoclawpi/internal/db"
 	"github.com/hirotomasato/autoclawpi/internal/oauth"
@@ -90,11 +89,17 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/accounts/claim", s.authMiddleware(s.handleClaim100M))
 	s.mux.HandleFunc("/checkin", s.authMiddleware(s.handleCheckin))
 	s.mux.HandleFunc("/checkin/run", s.authMiddleware(s.handleCheckinRun))
+	s.mux.HandleFunc("/checkin/auto", s.authMiddleware(s.handleCheckinAuto))
+	s.mux.HandleFunc("/models/refresh", s.authMiddleware(s.handleModelsRefresh))
 	s.mux.HandleFunc("/settings", s.authMiddleware(s.handleSettings))
 	s.mux.HandleFunc("/settings/password", s.authMiddleware(s.handleSettingsPassword))
 	s.mux.HandleFunc("/settings/strategy", s.authMiddleware(s.handleSettingsStrategy))
 	s.mux.HandleFunc("/settings/apikey", s.authMiddleware(s.handleSettingsAPIKey))
 	s.mux.HandleFunc("/settings/apikey/delete", s.authMiddleware(s.handleSettingsAPIKeyDelete))
+	s.mux.HandleFunc("/api", s.authMiddleware(s.handleAPIPage))
+	s.mux.HandleFunc("/api/create", s.authMiddleware(s.handleAPICreate))
+	s.mux.HandleFunc("/api/toggle", s.authMiddleware(s.handleAPIToggle))
+	s.mux.HandleFunc("/api/delete", s.authMiddleware(s.handleAPIDelete))
 	s.mux.HandleFunc("/docs", s.authMiddleware(s.handleDocs))
 	s.mux.HandleFunc("/health", s.authMiddleware(s.handleHealth))
 	s.mux.HandleFunc("/health/run", s.authMiddleware(s.handleHealthRun))
@@ -123,6 +128,11 @@ func New(cl *client.Client, opts ...Option) *Server {
 
 func (s *Server) Handler() http.Handler {
 	return s.mux
+}
+
+// StartBackground 启动面板的后台任务（自动签到定时器）。
+func (s *Server) StartBackground(ctx context.Context) {
+	go s.autoCheckinLoop(ctx)
 }
 
 // magicToken menghitung token 免密登录，由 password 派生（静态永久有效，改密码即失效）。
@@ -238,6 +248,8 @@ func pageTitle(page string) string {
 		return "健康检查"
 	case "logs":
 		return "请求日志"
+	case "api":
+		return "API 密钥"
 	default:
 		return "autoclawpi"
 	}
@@ -331,6 +343,21 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		views = append(views, accountView{Account: a, LastCheckinDate: lastDate})
 	}
 	models := fetchModels("http://"+r.Host+"/v1/models", s.apiKey)
+	// 模型目录：优先用缓存；没有缓存则同步拉一次
+	cache := loadModelsCache()
+	if cache == nil && len(accounts) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if c, err := s.refreshModels(ctx); err == nil {
+			cache = c
+		}
+		cancel()
+	}
+	catalog := []ModelRow{}
+	updatedAt := ""
+	if cache != nil {
+		catalog = cache.Models
+		updatedAt = cache.UpdatedAt
+	}
 	totalReq, totalTokens, totalCost, _ := db.LogStats()
 	s.renderTemplate(w, "dashboard.html", "dashboard", map[string]any{
 		"Accounts":       views,
@@ -339,6 +366,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"TotalPoints":    totalPts,
 		"CheckedInToday": 0,
 		"Models":         models,
+		"ModelCatalog":   catalog,
+		"ModelUpdatedAt": updatedAt,
 		"TotalReq":       totalReq,
 		"TotalTokens":    totalTokens,
 		"TotalCost":      totalCost,
@@ -949,35 +978,29 @@ func (s *Server) doClaim100M(w http.ResponseWriter, r *http.Request, a *db.Accou
 
 func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := db.ListAccounts()
-	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{"Accounts": accounts})
+	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
+		"Accounts":       accounts,
+		"AutoCheckin":    AutoCheckinEnabled(),
+		"AutoLastRun":    autoCheckinLastRunText(),
+	})
+}
+
+// handleCheckinAuto 开关自动签到（POST auto=1/0）。
+func (s *Server) handleCheckinAuto(w http.ResponseWriter, r *http.Request) {
+	on := r.FormValue("auto") == "1" || r.FormValue("auto") == "on" || r.FormValue("auto") == "true"
+	if err := SetAutoCheckin(on); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "msg": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auto": on})
 }
 
 func (s *Server) handleCheckinRun(w http.ResponseWriter, r *http.Request) {
-	accounts, _ := db.ListAccounts()
-	runner := checkin.New(s.cl)
-	results := make([]checkin.Result, 0, len(accounts))
-	for _, a := range accounts {
-		if !a.Active {
-			continue
-		}
-		acc := checkin.Account{ID: a.ID, Name: a.Name, AccessToken: a.AccessToken, DeviceID: a.DeviceID}
-		acct := a
-		res := runner.Run(r.Context(), acc, checkin.Opts{
-			DoLedger: false,
-			Retries:  1,
-			Refresh: func(ctx context.Context) (string, error) {
-				if err := s.refreshTokenAPI(&acct); err != nil {
-					return "", err
-				}
-				_ = db.UpdateAccount(&acct)
-				return acct.AccessToken, nil
-			},
-		})
-		results = append(results, res)
-		db.RecordCheckinResult(a.ID, a.DeviceID, res)
-	}
+	results := s.runCheckinAll(r.Context(), false)
 	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
-		"Results": results,
+		"Results":     results,
+		"AutoCheckin": AutoCheckinEnabled(),
+		"AutoLastRun": autoCheckinLastRunText(),
 	})
 }
 

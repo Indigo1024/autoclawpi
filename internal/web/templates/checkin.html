@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="row" style="margin-bottom:18px;align-items:flex-start">
+<div class="row" style="margin-bottom:14px;align-items:flex-start">
   <div>
     <h1 class="page-title">签到</h1>
     <p class="page-sub">每日签到 + 连签卡片（国际版）</p>
@@ -8,6 +8,52 @@
     <i class="fas fa-check-double"></i>一键签到
   </button>
 </div>
+
+{{/* 自动签到开关：默认开启。后台每天北京时间 08:00 后对未签账号跑一轮。 */}}
+<div class="card" id="auto-checkin-card" style="margin-bottom:16px;padding:14px 16px">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:12px;min-width:0">
+      <div style="width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#4f46e5,#7c3aed);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex-shrink:0">
+        <i class="fas fa-clock-rotate-left"></i>
+      </div>
+      <div style="min-width:0">
+        <div style="font-weight:600;font-size:14px">自动签到</div>
+        <div style="font-size:12px;color:#64748b;margin-top:2px">
+          每天北京时间 08:00 后自动为启用账号签一轮{{if .AutoLastRun}} · 最近执行 {{.AutoLastRun}}{{end}}
+        </div>
+      </div>
+    </div>
+    <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;flex-shrink:0">
+      <span id="auto-checkin-label" style="font-size:12px;color:#94a3b8;font-weight:600">{{if .AutoCheckin}}已开启{{else}}已关闭{{end}}</span>
+      <span style="position:relative;display:inline-block;width:44px;height:24px">
+        <input type="checkbox" id="auto-checkin-toggle" onchange="toggleAutoCheckin(this)" {{if .AutoCheckin}}checked{{end}}
+          style="position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2">
+        <span id="auto-checkin-track" style="position:absolute;inset:0;border-radius:999px;transition:background .2s;background:{{if .AutoCheckin}}#4f46e5{{else}}rgba(255,255,255,.12){{end}}"></span>
+        <span id="auto-checkin-knob" style="position:absolute;top:3px;left:{{if .AutoCheckin}}23px{{else}}3px{{end}};width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 4px rgba(0,0,0,.35)"></span>
+      </span>
+    </label>
+  </div>
+  <div id="auto-checkin-msg" style="font-size:12px;margin-top:8px;display:none"></div>
+</div>
+
+<script>
+function toggleAutoCheckin(el) {
+  var on = el.checked, track = document.getElementById('auto-checkin-track'), knob = document.getElementById('auto-checkin-knob');
+  var label = document.getElementById('auto-checkin-label'), msg = document.getElementById('auto-checkin-msg');
+  track.style.background = on ? '#4f46e5' : 'rgba(255,255,255,.12)';
+  knob.style.left = on ? '23px' : '3px';
+  label.textContent = on ? '已开启' : '已关闭';
+  msg.style.display = 'none';
+  fetch('/checkin/auto', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'auto=' + (on ? '1' : '0')})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if (!d.ok) { throw new Error(d.msg || '保存失败'); }
+      msg.style.display = ''; msg.style.color = '#34d399';
+      msg.textContent = on ? '自动签到已开启：每天 08:00 后自动执行' : '自动签到已关闭：仅手动点「一键签到」时执行';
+    })
+    .catch(function(e){ msg.style.display = ''; msg.style.color = '#f87171'; msg.textContent = '保存失败：' + e.message; el.checked = !on; });
+}
+</script>
 
 <div id="checkin-results">
   {{if .Results}}
