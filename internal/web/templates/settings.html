@@ -38,6 +38,9 @@
         <div style="font-size:12px;color:#64748b;margin-top:2px">请求在多个账号之间的分配方式</div>
       </div>
     </div>
+    <div style="font-size:12px;color:#fbbf24;margin-bottom:10px;line-height:1.7">
+      暂仅支持 round-robin（轮询），此处的选择目前不会改变实际行为。
+    </div>
     <form hx-post="/settings/strategy" hx-target="#strat-msg" style="display:flex;gap:10px;flex-wrap:wrap">
       <div style="flex:1;min-width:180px">
         <select name="strategy">
