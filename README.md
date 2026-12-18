@@ -190,7 +190,7 @@ autoclawpi
 │   ├── db/               # SQLite 数据层（账号、日志、配置、API 密钥）
 │   ├── server/           # OpenAI 兼容代理 + Token bucket 限流
 │   ├── oauth/            # 国际版 OAuth 登录流程（滑块 → 授权 → 本地回调 → 换 Token）
-│   ├── checkin/          # 国际版签到（user-info → task-list/task-complete → 卡片 → 领取）
+│   ├── checkin/          # 国际版签到（user-info → task-list → 连续签到卡片 → 领取）
 │   ├── sign/             # X-Auth 签名生成（基于 MD5）
 │   ├── store/            # 凭据存储（AES-GCM 加密）
 │   └── web/              # Web 管理面板

@@ -72,8 +72,9 @@ curl {{.BaseURL}}/v1/chat/completions \
   </h3>
   <p style="font-size:12px;color:#64748b;margin-bottom:10px;line-height:1.8">
     面板入口：<code class="mono">/checkin</code>，点「一键签到」会为每个账号依次执行完整流程：
-    <code class="mono">user-info</code> → <code class="mono">task-list</code> / <code class="mono">task-complete(daily_signin)</code> →
-    <code class="mono">checkin/card</code> → <code class="mono">checkin/claim</code> → 可选的账本复核。
+    <code class="mono">user-info</code> → <code class="mono">task-list</code> → <code class="mono">checkin/card</code> →
+    <code class="mono">checkin/claim</code> → 可选的账本复核。
+    <br>每日签到已改由连续签到卡片发放：旧的 <code class="mono">task-complete(daily_signin)</code> 接口上游已下线（返回 404），出现时记为「无活动」而不算失败。
   </p>
   <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:pre">
 autoclawpi checkin

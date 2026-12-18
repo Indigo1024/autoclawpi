@@ -52,7 +52,7 @@ func cmdCheckin(args []string) error {
 			continue
 		}
 		if *dryRun {
-			fmt.Printf("  akan: user-info -> task-list/task-complete(daily_signin) -> checkin/card -> claim\n")
+			fmt.Printf("  akan: user-info -> task-list -> checkin/card -> claim\n")
 			continue
 		}
 
