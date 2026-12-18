@@ -21,7 +21,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -114,11 +113,15 @@ func NewFlow(panelURL string, vendor string) (*Flow, error) {
 	return f, nil
 }
 
-// newDeviceID 生成 32 位十六进制设备号，与官方客户端 / magpie 一致。
+// newDeviceID 生成标准 UUID v4（带横线）。官方客户端用 crypto.randomUUID()
+// 持久化 device_id；上游对 device_id 要求 UUID 形，非 UUID 会回 400001
+// （实测：缺/空 device_id 也是 400001）。
 func newDeviceID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // bind 依次尝试白名单端口，都为占用才失败。
