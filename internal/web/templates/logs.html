@@ -45,7 +45,7 @@
 {{else}}
 <div class="mono" style="background:#050508;border:1px solid rgba(255,255,255,0.06);border-radius:14px;padding:36px 20px;text-align:center;font-size:13px;color:#2a2a32">
   <div style="margin-bottom:12px;font-size:32px">~</div>
-  <div style="white-space:nowrap;overflow-x:auto">$ <span style="color:#475569">curl http://localhost:8899/v1/chat/completions</span></div>
+  <div style="white-space:nowrap;overflow-x:auto">$ <span style="color:#475569">curl {{.BaseURL}}/v1/chat/completions</span></div>
   <div style="margin-top:4px;color:#2a2a32">_</div>
 </div>
 {{end}}

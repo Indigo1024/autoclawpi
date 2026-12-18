@@ -1,8 +1,8 @@
 #!/bin/bash
-# autoclawpi 部署脚本（）
+# autoclawpi 部署脚本（把编译好的二进制装到 /usr/local/bin 并注册 systemd 服务）
 set -euo pipefail
 
-SRC=/root/inbox/autoclawpi
+SRC="${SRC:-/root/inbox/autoclawpi}"
 DEST=/usr/local/bin/autoclawpi
 DATA=/root/.autoclawpi
 PORT=8899
@@ -11,7 +11,7 @@ API_KEY="${API_KEY:-}"
 WEB_PWD="${WEB_PWD:-}"
 
 if [ ! -f "$SRC" ]; then
-  echo "✗ 找不到 $SRC，请先 push2seoul 传输"
+  echo "✗ 找不到 $SRC，请先把编译好的二进制放到该位置（或用 SRC=... 指定）"
   exit 1
 fi
 

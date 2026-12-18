@@ -9,7 +9,7 @@
     <i class="fas fa-globe" style="color:#818cf8"></i> 接口地址
   </h3>
   <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:12px 14px;border-radius:10px;font-size:13px;color:#60a5fa;white-space:nowrap">
-    http://localhost:8899
+    {{.BaseURL}}
   </div>
   <div style="margin-top:8px;font-size:12px;color:#64748b">本地调试时把地址换成 <code class="mono" style="color:#94a3b8">http://127.0.0.1:8899</code>。</div>
 </div>
@@ -39,7 +39,7 @@
       </div>
       <p style="font-size:12px;color:#64748b;margin-bottom:8px">列出可用模型。需要携带 API Key。</p>
       <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:nowrap">
-        curl http://localhost:8899/v1/models -H "Authorization: Bearer sk-..."
+        curl {{.BaseURL}}/v1/models -H "Authorization: Bearer sk-..."
       </div>
     </div>
 
@@ -58,7 +58,7 @@
       </div>
       <p style="font-size:12px;color:#64748b;margin-bottom:8px">发起对话请求，兼容 OpenAI 格式，支持流式。</p>
       <div class="mono scroll-x" style="background:rgba(0,0,0,0.3);padding:10px;border-radius:8px;font-size:12px;color:#60a5fa;white-space:pre">
-curl http://localhost:8899/v1/chat/completions \
+curl {{.BaseURL}}/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-..." \
   -d '{"model":"glm-5-turbo","messages":[{"role":"user","content":"你好"}]}'</div>
@@ -94,7 +94,7 @@ autoclawpi checkin --account 1 --ledger</div>
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04)">
         <td style="padding:10px 12px"><code class="mono">model</code></td>
         <td style="padding:10px 12px;color:#94a3b8">string</td>
-        <td style="padding:10px 12px;color:#64748b">模型 ID，如 glm-5-turbo、glm-5.3、deepseek-v4-pro</td>
+        <td style="padding:10px 12px;color:#64748b">模型 ID，如 {{range $i, $m := .Models}}{{if eq $i 0}}{{$m}}{{end}}{{end}}（完整列表见上方「可用模型」或 GET /v1/models）</td>
       </tr>
       <tr style="border-bottom:1px solid rgba(255,255,255,0.04)">
         <td style="padding:10px 12px"><code class="mono">messages</code></td>

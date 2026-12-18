@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-masantoid-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux-333?logo=linux)]()
 
-**autoclawpi** is a self-hosted proxy for AutoClaw that provides an OpenAI-compatible API endpoint with multi-account round-robin, auto token refresh, daily check-in, 100M token claim, and a full-featured web management panel.
+**autoclawpi** is a self-hosted proxy for AutoClaw that provides an OpenAI-compatible API endpoint with multi-account round-robin, auto token refresh, daily check-in and a full-featured web management panel.
 
 ---
 
@@ -14,7 +14,8 @@
 
 ### 🤖 OpenAI-Compatible API
 - Drop-in replacement for OpenAI client — use any OpenAI library
-- 7 verified models: `auto`, `auto-fast`, `glm-5-turbo`, `glm-5.3`, `glm-5.3-flash`, `deepseek-v4-pro`, `deepseek-v4-flash`
+- Model list is fetched live from the upstream catalog (`/v1/models`), no hardcoded list
+- Models are served from `autoclaw-model-config` of the active accounts, with a fallback list if unreachable
 - Round-robin load balancing across accounts
 - Auto token refresh on 401
 - Token usage tracking & cost estimation
@@ -26,8 +27,9 @@
 ### 🌐 Web Management Panel
 - **Dashboard** — account overview, points balance, API usage stats, cost tracking
 - **Accounts** — OAuth login, import tokens, view details, JWT decode, health check
-- **Claim 100M** — claim newbie token reward for fresh accounts
-- **Check-In** — daily reward claiming for all accounts
+- **Check-In** — daily reward claiming for all accounts + 连签卡片/自动签到开关
+- **API Keys** — multiple keys, create/disable/delete, per-key usage stats
+- **测试** — in-panel API test page (pick key + model, send a message, see reply/latency/tokens)
 - **Logs** — real-time API request log with terminal-style view
 - **Settings** — password, multiple API keys, round-robin strategy
 - **Health** — test & refresh all account tokens
@@ -148,12 +150,14 @@ print(r.choices[0].message.content)
 |-------|-------------|
 | `/` | Dashboard with stats |
 | `/accounts` | Account management |
-| `/accounts/{id}` | Account detail + claim 100M |
+| `/accounts/{id}` | Account detail (balance, 续期, check-in) |
 | `/accounts/login` | 国际版 OAuth 登录（面板内滑块 + 授权 + 自动入库） |
 | `/accounts/import` | Import token manually |
-| `/checkin` | Daily check-in |
+| `/checkin` | Daily check-in（含自动签到开关） |
 | `/logs` | API request logs |
-| `/settings` | Configuration, API keys |
+| `/settings` | Configuration |
+| `/api` | API keys (多 Key 建删启停 + 用量) |
+| `/api/test` | 测试面板（选密钥/模型发消息看回复与耗时） |
 | `/health` | Account health check |
 | `/docs` | API documentation |
 | `/login` | Panel login |
@@ -170,7 +174,7 @@ autoclawpi
 │   ├── account.go        # Account management commands
 │   └── checkin.go        # Check-in command
 ├── internal/
-│   ├── client/           # AutoClaw HTTP API client (inference, claim, check-in, OAuth)
+│   ├── client/           # AutoClaw HTTP API client (inference, catalog, OAuth)
 │   ├── config/           # Configuration loading (rate limit, ports, etc.)
 │   ├── db/               # SQLite database layer (accounts, logs, config)
 │   ├── server/           # OpenAI-compatible proxy + token bucket rate limiter
@@ -256,17 +260,9 @@ All data is stored in SQLite at `~/.autoclawpi/autoclawpi.db`:
 
 ## Models
 
-All 7 models verified live via inference (2026-09-05):
+模型列表不再硬编码：`/v1/models` 每次请求都从启用账号的上游 `autoclaw-model-config` 实时拉取（token 过期会先刷新再重试），全部账号都拿不到时才退回兜底列表。面板「总览」里的模型列表同源。
 
-| Model | Route ID | Auto-routing | Status |
-|-------|----------|-------------|--------|
-| `auto` | `zai_auto` | → glm-5.3-flash | ✅ |
-| `auto-fast` | `zai_auto-fast` | → deepseek-v4-flash | ✅ |
-| `glm-5-turbo` | `zai_glm-5-turbo` | — | ✅ |
-| `glm-5.3` | `zaicoding_glm-5.3` | — | ✅ |
-| `glm-5.3-flash` | `zai_glm-5.3-flash` | — | ✅ |
-| `deepseek-v4-pro` | `tdpsk_deepseek-v4-pro-202606` | — | ✅ |
-| `deepseek-v4-flash` | `tdpsk_deepseek-v4-flash-202605` | — | ✅ |
+最新的线上实测结果（2026-12-18）：`zai_auto`、`zai_auto-fast`、`zai_glm-5.4`、`zaicoding_glm-5.3`、`zai_glm-5.3-flash`、`zai_glm-5.3-flashx-legal`。
 
 ---
 
@@ -309,8 +305,7 @@ All 7 models verified live via inference (2026-09-05):
 - **OpenAI-compatible** — use any existing OpenAI tooling
 - **Multi-account** — round-robin with auto failover + WAF bypass
 - **Rate-limited** — token bucket prevents WAF blocks
-- **Token management** — auto-refresh, never lose access
-- **Claim 100M** — one-click newbie token reward
+- **Token management** — background auto-renew keeps access tokens fresh (before expiry) and falls back to refresh-on-401
 - **Monitoring** — real-time logs, cost tracking, health checks
 - **Responsive** — collapsible sidebar, adaptive layout
 

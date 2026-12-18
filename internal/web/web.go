@@ -94,7 +94,6 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/accounts/login/captcha-result", s.authMiddleware(s.handleAccountsLoginCaptcha))
 	s.mux.HandleFunc("/accounts/login/continue", s.authMiddleware(s.handleAccountsLoginContinue))
 	s.mux.HandleFunc("/accounts/import", s.authMiddleware(s.handleAccountsImport))
-	s.mux.HandleFunc("/accounts/claim", s.authMiddleware(s.handleClaim100M))
 	s.mux.HandleFunc("/checkin", s.authMiddleware(s.handleCheckin))
 	s.mux.HandleFunc("/checkin/run", s.authMiddleware(s.handleCheckinRun))
 	s.mux.HandleFunc("/checkin/auto", s.authMiddleware(s.handleCheckinAuto))
@@ -144,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 // StartBackground 启动面板的后台任务（自动签到定时器）。
 func (s *Server) StartBackground(ctx context.Context) {
 	go s.autoCheckinLoop(ctx)
+	go s.autoRenewLoop(ctx)
 }
 
 // magicToken menghitung token 免密登录，由 password 派生（静态永久有效，改密码即失效）。
@@ -466,9 +466,6 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 				case "refresh":
 					refreshBalance(id)
 					w.WriteHeader(204)
-					return
-				case "claim":
-					s.handleClaim100MForAccount(w, r, id)
 					return
 				}
 			}
@@ -921,74 +918,6 @@ func (s *Server) handleAccountsImport(w http.ResponseWriter, r *http.Request) {
 	s.renderTemplate(w, "import.html", "accounts", nil)
 }
 
-// handleClaim100MForAccount handles /accounts/{id}/claim (HTMX button).
-func (s *Server) handleClaim100MForAccount(w http.ResponseWriter, r *http.Request, id int64) {
-	a, err := db.GetAccount(id)
-	if err != nil || a == nil || a.AccessToken == "" {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> 未找到该账号</div>`)
-		return
-	}
-	s.doClaim100M(w, r, a)
-}
-
-// handleClaim100M mengklaim reward 100M token untuk akun (JSON body).
-func (s *Server) handleClaim100M(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "msg": "仅支持 POST"})
-		return
-	}
-	var req struct {
-		AccountID int64 `json:"account_id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "请求体无效"})
-		return
-	}
-	if req.AccountID <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "缺少 account_id"})
-		return
-	}
-	a, err := db.GetAccount(req.AccountID)
-	if err != nil || a == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "msg": "账号不存在"})
-		return
-	}
-	if a.AccessToken == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "msg": "账号缺少 Token"})
-		return
-	}
-	s.doClaim100M(w, r, a)
-}
-
-// doClaim100M mengklaim token newbie guide dan mengembalikan HTML.
-func (s *Server) doClaim100M(w http.ResponseWriter, r *http.Request, a *db.Account) {
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-
-	token, err := s.cl.ClaimNewbieToken(ctx, a.AccessToken)
-	if err != nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<div style="padding:12px;border-radius:10px;background:rgba(220,38,38,0.12);color:#f87171;font-size:13px"><i class="fas fa-times-circle"></i> 领取失败：%s</div>`, template.HTMLEscapeString(err.Error()))
-		return
-	}
-
-	// Refresh balance after claim
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 15*time.Second)
-	points := fetchBalance(ctx2, a.AccessToken, s.cl)
-	cancel2()
-	if points > 0 {
-		_ = db.UpdatePoints(a.ID, points)
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div style="padding:14px;border-radius:10px;background:rgba(5,150,105,0.12);border:1px solid rgba(52,211,153,0.25)">
-  <div style="font-size:14px;font-weight:700;color:#34d399;margin-bottom:6px"><i class="fas fa-gift"></i> 100M Token 领取成功！</div>
-  <div style="font-size:12px;color:#a7f3d0;font-family:mono;word-break:break-all;margin-bottom:8px">%s</div>
-  <div style="font-size:13px;color:#e2e8f0">余额：<span style="color:#fbbf24;font-weight:700">%d 积分</span></div>
-</div>`, template.HTMLEscapeString(token), points)
-}
-
 func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := db.ListAccounts()
 	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
@@ -1131,6 +1060,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	logs, _ := db.ListLogs(100)
 	totalReq, totalTokens, totalCost, _ := db.LogStats()
 	s.renderTemplate(w, "logs.html", "logs", map[string]any{
+		"BaseURL":     baseURLOf(r),
 		"Logs":        logs,
 		"TotalReq":    totalReq,
 		"TotalTokens": totalTokens,
@@ -1140,7 +1070,17 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	models := fetchModels("http://"+r.Host+"/v1/models", s.apiKey)
-	s.renderTemplate(w, "docs.html", "docs", map[string]any{"Models": models})
+	s.renderTemplate(w, "docs.html", "docs", map[string]any{"Models": models, "BaseURL": baseURLOf(r)})
+}
+
+// baseURLOf 返回当前请求的对外地址（协议+主机），用于文档里的 curl 示例，
+// 不把部署域名写死在模板里。
+func baseURLOf(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
