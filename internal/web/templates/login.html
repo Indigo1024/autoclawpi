@@ -45,21 +45,19 @@
     <div style="font-size:13px;color:#94a3b8;margin-bottom:10px">第二步：在新窗口完成授权</div>
     <div style="background:rgba(0,0,0,.25);border-radius:10px;padding:14px;font-size:13px;color:#cbd5e1;line-height:1.8">
       授权页已就绪。<a id="auth-link" href="#" target="_blank" rel="noopener" style="color:#818cf8;font-weight:600">点此打开授权页</a>
-      （弹窗被拦时点这里）。
-      <div style="font-size:12px;color:#94a3b8;margin-top:6px">在新标签页里登录授权；登录成功后那个标签页会变成打不开的 <code class="mono" style="font-size:11px">localhost</code> 地址。复制它的地址栏，回到本页粘贴即可。</div>
+      （弹窗被拦时点这里）。在新标签页里登录授权。
     </div>
 
-    <div style="margin-top:12px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);border-radius:10px;padding:12px 14px;font-size:12.5px;color:#fbbf24;line-height:1.8">
-      <div style="font-weight:600;margin-bottom:4px"><i class="fas fa-triangle-exclamation"></i> 面板在服务器上，你这台电脑的 localhost 回调打不通</div>
-      授权完成后浏览器会跳到 <code class="mono" style="color:#fde68a">http://localhost:<span id="hint-port">18432</span>/auth/callback-<span id="hint-vendor">zai</span>?code=…&amp;state=…</code>，<b>页面打不开是正常的</b>（那台电脑上没人监听这个端口）。
-      <div style="margin-top:8px;color:#fde68a;font-weight:600">两种做法，任选其一：</div>
-      <div style="margin-top:4px">① <b style="color:#fde68a">把打不开那个页面的地址栏整条地址复制下来</b>，粘到下面提交（最简单，5 分钟内有效）。</div>
-      <div style="margin-top:4px">② 想让它自动回调：在你这台电脑的终端里先开一条隧道（把 IP/端口换成面板服务器的，并带上你的密钥参数），再发起登录：
-        <div class="mono" style="background:rgba(0,0,0,.35);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:11px;color:#fde68a;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div style="margin-top:12px;background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:12px 14px;font-size:12.5px;color:#cbd5e1;line-height:1.8">
+      授权成功后浏览器会跳到 <code class="mono" style="color:#e2e8f0">http://localhost:<span id="hint-port">18432</span>/auth/callback-<span id="hint-vendor">zai</span>?code=…&amp;state=…</code>。这个地址指向你自己的电脑，打不开是正常的。
+      <div style="margin-top:8px"><b style="color:#e2e8f0">把那页的地址栏整条复制下来</b>，粘到下面提交就完成了（5 分钟内有效）。</div>
+      <details style="margin-top:8px;color:#94a3b8">
+        <summary style="cursor:pointer">或者用 SSH 隧道让回调自动送达</summary>
+        <div class="mono" style="background:rgba(0,0,0,.35);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:11px;color:#cbd5e1;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span id="tunnel-cmd" style="word-break:break-all">ssh -L 18432:127.0.0.1:18432 root@&lt;服务器IP&gt; -p &lt;SSH端口&gt;</span>
           <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="copyTunnel()"><i class="fas fa-copy"></i>复制</button>
         </div>
-      </div>
+      </details>
     </div>
 
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
