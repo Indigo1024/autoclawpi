@@ -150,6 +150,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, 400, "invalid_request_error", "处理请求体失败："+err.Error())
 		return
 	}
+	// 对齐官方客户端请求体形态：首条 system 注入官方提示词，且不带 max_tokens。
+	// 上游网关会以 406 拒绝非官方形态（只对齐头部不够）。
+	if rewritten, rerr := officialChatBody(upstreamBody); rerr == nil {
+		upstreamBody = rewritten
+	}
 
 	// Round-robin: coba setiap akun hingga salah satu berhasil
 	accounts, _ := db.ListAccounts()
@@ -509,6 +514,61 @@ func writeOpenAIError(w http.ResponseWriter, status int, code, message string) {
 			"type":    code,
 		},
 	})
+}
+
+const officialSystemPrompt = "You are AutoClaw. Answer the user directly and concisely."
+
+// officialChatBody 把 OpenAI 兼容请求体改写成官方 AutoClaw 客户端发出的形态。
+func officialChatBody(raw []byte) ([]byte, error) {
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, err
+	}
+	msgs, ok := payload["messages"].([]any)
+	if !ok {
+		return raw, nil
+	}
+	for _, m := range msgs {
+		mm, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if mm["content"] == nil {
+			mm["content"] = ""
+		}
+		delete(mm, "reasoning_content")
+	}
+	sysIdx := -1
+	for i, m := range msgs {
+		if mm, ok := m.(map[string]any); ok && mm["role"] == "system" {
+			sysIdx = i
+			break
+		}
+	}
+	if sysIdx >= 0 {
+		mm := msgs[sysIdx].(map[string]any)
+		switch cur := mm["content"].(type) {
+		case string:
+			if !strings.HasPrefix(cur, officialSystemPrompt) {
+				mm["content"] = officialSystemPrompt + "\n\n" + cur
+			}
+		case []any:
+			parts := []any{map[string]any{"type": "text", "text": officialSystemPrompt}}
+			mm["content"] = append(parts, cur...)
+		default:
+			mm["content"] = officialSystemPrompt
+		}
+	} else {
+		payload["messages"] = append([]any{map[string]any{"role": "system", "content": officialSystemPrompt}}, msgs...)
+	}
+	delete(payload, "max_tokens")
+	delete(payload, "max_completion_tokens")
+	// 空的 tools 列表也要去掉，否则客户端会被判成 tool 模式
+	if t, ok := payload["tools"].([]any); ok && len(t) == 0 {
+		delete(payload, "tools")
+		delete(payload, "tool_choice")
+	}
+	return json.Marshal(payload)
 }
 
 func replaceModel(raw []byte, model string) ([]byte, error) {

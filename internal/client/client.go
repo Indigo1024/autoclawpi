@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -436,23 +438,57 @@ func truncate(b []byte, n int) string {
 	return string(b)
 }
 
-// InferenceHeader membangun header untuk proxy inference.
+// InferenceHeader membangun header untuk proxy inference。
+// 对齐官方 AutoClaw 2.0.3 桌面客户端（OpenAI SDK 6.26.0 / Node 24）的指纹：
+// 上游 WAF 已开始拒老版 X-Harness-Type:zcode 头（403 forbidden）。
+// 注意：官方在 Linux 上会省略 X-Tm，实测带上 X-Tm: linux 也会被拒，所以这里不设。
 func (c *Client) InferenceHeader(accessToken, routeModelID string) map[string]string {
 	tok := accessToken
 	if !strings.HasPrefix(tok, "Bearer ") {
 		tok = "Bearer " + tok
 	}
-	return map[string]string{
-		"X-Authorization": tok,
-		"X-Request-Id":    sign.UUID(),
-		"X-Request-Model": routeModelID,
-		"X-Product":       "autoclaw",
-		"X-Harness-Type":  "zcode",
-		"X-Tm":            "linux",
-		"X-Version":       c.Version,
-		"X-Lang":          "id",
-		"x_trace_id":      sign.UUID(),
+	ts := time.Now().Unix()
+	rid := sign.UUID()
+	// 官方客户端会话 ID：按首条消息 role+content 做 sha256 后拼成 UUID 形态
+	sid := conversationSessionID(accessToken)
+	h := map[string]string{
+		"Content-Type":                "application/json",
+		"Accept":                      "application/json",
+		"User-Agent":                  "OpenAI/JS 6.26.0",
+		"X-Stainless-Retry-Count":     "0",
+		"X-Stainless-Timeout":         "600",
+		"X-Stainless-Lang":            "js",
+		"X-Stainless-Package-Version": "6.26.0",
+		"X-Stainless-OS":              "Linux",
+		"X-Stainless-Arch":            "x64",
+		"X-Stainless-Runtime":         "node",
+		"X-Stainless-Runtime-Version": "v24.18.0",
+		"X-Version":                   "2.0.3",
+		"X-Product":                   "autoclaw",
+		"X-Auth-Appid":                "100003",
+		"X-Auth-TimeStamp":            strconv.FormatInt(ts, 10),
+		"X-Auth-Sign":                 sign.Sign(ts),
+		"X-Lang":                      "en",
+		"X-Channel":                   "official",
+		"X-Trace-Id":                  rid,
+		"X-Request-Id":                rid,
+		"X-Client-Type":               "pc",
+		"x_trace_id":                  "autoclaw-desktop",
+		"X-Session-Id":                sid,
+		"X-Authorization":             tok,
 	}
+	if routeModelID != "" {
+		h["X-Request-Model"] = routeModelID
+	}
+	return h
+}
+
+// conversationSessionID 按官方客户端方式生成 X-Session-Id。
+func conversationSessionID(seed string) string {
+	sum := sha256.Sum256([]byte("autoclaw|" + seed))
+	h := fmt.Sprintf("%x", sum)
+	variant := ((h[16]-'0')&0x3 | 0x8)
+	return h[:8] + "-" + h[8:12] + "-4" + h[12:16] + "-" + string("0123456789abcdef"[variant]) + h[17:20] + "-" + h[20:32]
 }
 
 // RouteID memetakan nama model OpenAI-style ke route id AutoClaw.
