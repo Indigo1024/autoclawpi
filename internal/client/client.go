@@ -219,6 +219,7 @@ func (c *Client) UserProfile(ctx context.Context, accessToken, devID string) (na
 			UserID   any    `json:"user_id"`
 			UserName string `json:"user_name"`
 			Phone    string `json:"user_phone"`
+			Email    string `json:"email"`
 		} `json:"data"`
 	}
 	if err := c.userapiPostAuth(ctx, "/userapi/v1/user-profile", body, &out, accessToken); err != nil {
@@ -227,15 +228,28 @@ func (c *Client) UserProfile(ctx context.Context, accessToken, devID string) (na
 	if out.Code != 0 || out.Data == nil {
 		return "", ""
 	}
-	if out.Data.UserName != "" {
-		name = out.Data.UserName
-	} else if out.Data.Phone != "" {
-		name = out.Data.Phone
+	// 上游 user_name 为空时会序列化成字面量 "None"（Python None），不能当名字用。
+	name = CleanDisplayName(out.Data.UserName)
+	if name == "" {
+		name = CleanDisplayName(out.Data.Phone)
+	}
+	if name == "" {
+		name = CleanDisplayName(out.Data.Email)
 	}
 	if out.Data.UserID != nil {
 		userID = fmt.Sprint(out.Data.UserID)
 	}
 	return name, userID
+}
+
+// CleanDisplayName 过滤上游空值的各种写法（None / null / 空串），取不到返回空。
+func CleanDisplayName(s string) string {
+	s = strings.TrimSpace(s)
+	switch strings.ToLower(s) {
+	case "", "none", "null", "nil", "undefined":
+		return ""
+	}
+	return s
 }
 
 // userapiPostAuth 与 userapiPost 相同，但带上 Authorization 头（用于账号面只读接口）。

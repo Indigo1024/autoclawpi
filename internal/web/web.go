@@ -702,7 +702,7 @@ func (s *Server) runOAuthFlow(f *oauth.Flow) {
 		return // flow 自身已标记 failed/cancelled
 	}
 
-	name := res.UserName
+	name := client.CleanDisplayName(res.UserName)
 	userID := res.UserID
 	if name == "" || userID == "" {
 		// 上游登录响应常常不带 display name：补一次 user-profile（失败不阻断入库）

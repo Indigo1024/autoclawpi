@@ -352,6 +352,7 @@ function showDone(ok, title, note) {
     : '<i class="fas fa-circle-xmark" style="color:#f87171"></i>';
   document.getElementById('done-title').textContent = title;
   document.getElementById('done-note').textContent = note;
+  document.getElementById('done-note').style.whiteSpace = 'pre-wrap';
 }
 
 function cancelLogin() {

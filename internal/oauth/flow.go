@@ -23,6 +23,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -353,6 +354,7 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 	out, err := cl.LoginWithDevice(cctx, f.Vendor, code, state, f.Navigate, f.DeviceID)
 	if err != nil {
 		msg := explainOAuthErr(err)
+		log.Printf("[oauth] 换取 Token 失败（vendor=%s）：%v", f.Vendor, err)
 		f.fail(msg)
 		return nil, fmt.Errorf("%s", msg)
 	}
@@ -367,10 +369,13 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 			msg = "换取 Token 失败（631001）：回调里的 code 已失效（超过 5 分钟或已用过），请重新发起登录"
 		case 429, 429000, 429001, 630429:
 			msg = fmt.Sprintf("换取 Token 失败（%d %s）：上游限流，请稍等后再试", out.Code, out.Msg)
+		case 630014:
+			msg = "换取 Token 失败（630014）：授权被上游审核拒绝（常见原因：该 z.ai 账号尚未注册/被风控/同设备登录了多个号）。请确认该账号已在 z.ai 官网注册并正常登录过，或换个账号/网络环境后再试"
 		}
 		if out.Code == 429000 || strings.Contains(out.Msg, "too many") || strings.Contains(out.Msg, "频繁") {
 			msg = fmt.Sprintf("换取 Token 失败（%d）：上游限流，请稍等一会儿再试", out.Code)
 		}
+		log.Printf("[oauth] 换取 Token 失败（vendor=%s code=%d msg=%s）", f.Vendor, out.Code, out.Msg)
 		f.fail(msg)
 		return nil, fmt.Errorf("%s", msg)
 	}
