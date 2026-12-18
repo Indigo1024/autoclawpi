@@ -9,6 +9,8 @@ import (
 // RecordCheckinResult mencatat hasil check-in (dua set: daily_signin & checkin_card)
 // ke checkin_log dan menambah poin akun bila ada credit.
 // Aturan penting: hasil failed tidak boleh menimpa sukses hari yang sama.
+// Poin hanya ditambah saat benar-benar claimed (bukan done/already): done 表示
+// 之前已经领过，再叠加会重复计分（2026-12-18 实测库余额比上游多 200）。
 func RecordCheckinResult(accountID int64, deviceID string, res checkin.Result) {
 	date := time.Now().UTC().Format("2006-01-02")
 	if res.Task != nil {
@@ -17,7 +19,7 @@ func RecordCheckinResult(accountID int64, deviceID string, res checkin.Result) {
 	if res.Card != nil {
 		recordPart(accountID, date, "checkin_card", deviceID, res.Card)
 	}
-	if (res.Outcome == "claimed" || res.Outcome == "done") && res.Credit > 0 {
+	if res.Outcome == "claimed" && res.Credit > 0 {
 		if a, err := GetAccount(accountID); err == nil && a != nil {
 			_ = UpdatePoints(accountID, a.Points+res.Credit)
 		}
