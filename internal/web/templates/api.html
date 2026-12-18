@@ -32,14 +32,17 @@
   <div class="card" style="padding:18px 18px 16px">
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px 16px;flex-wrap:wrap">
       <div style="min-width:0;flex:1">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:6px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:6px">
           <span style="font-weight:700;font-size:15px">{{.Name}}</span>
           {{if .Enabled}}<span class="badge badge-success"><i class="fas fa-circle" style="font-size:7px"></i> 启用中</span>
           {{else}}<span class="badge badge-danger"><i class="fas fa-circle" style="font-size:7px"></i> 已停用</span>{{end}}
-          {{if .Note}}<span style="font-size:12px;color:#64748b">{{.Note}}</span>{{end}}
         </div>
-        <div class="mono" style="font-size:12px;color:#94a3b8;margin-top:10px;word-break:break-all;line-height:1.6">{{.Key}}</div>
-        <div style="font-size:12px;color:#64748b;margin-top:12px;display:flex;gap:8px 16px;row-gap:6px;flex-wrap:wrap;line-height:1.5">
+        {{if .Note}}<div style="font-size:12.5px;color:#64748b;margin-top:8px;line-height:1.5">{{.Note}}</div>{{end}}
+        <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+          <code class="mono" style="font-size:12px;color:#cbd5e1;flex:1;min-width:0;background:rgba(0,0,0,.28);border-radius:8px;padding:8px 10px;word-break:break-all;line-height:1.6">{{.Key}}</code>
+          <button class="btn btn-ghost" style="padding:8px 10px;font-size:12px;flex-shrink:0" onclick="copyText('{{.Key}}',this)" title="复制密钥"><i class="fas fa-copy"></i></button>
+        </div>
+        <div class="key-meta-row">
           <span><i class="fas fa-clock"></i> 创建 {{.CreatedAt}}</span>
           {{if .LastUsedAt}}<span><i class="fas fa-clock-rotate-left"></i> 最近使用 {{.LastUsedAt}}</span>{{end}}
           <span><i class="fas fa-paper-plane"></i> 请求 {{.ReqCount}} 次</span>
