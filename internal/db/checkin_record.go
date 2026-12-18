@@ -13,7 +13,7 @@ import (
 // 之前已经领过，再叠加会重复计分（2026-12-18 实测库余额比上游多 200）。
 func RecordCheckinResult(accountID int64, deviceID string, res checkin.Result) {
 	date := time.Now().UTC().Format("2006-01-02")
-	if res.Task != nil {
+	if res.Task != nil && res.Task.Outcome != "inactive" {
 		recordPart(accountID, date, "daily_signin", deviceID, res.Task)
 	}
 	if res.Card != nil {

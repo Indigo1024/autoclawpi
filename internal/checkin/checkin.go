@@ -348,7 +348,7 @@ func (r *Runner) DailySignin(ctx context.Context, token string) *Part {
 	// 连续签到卡片（checkin/card）领取。记 inactive 而不是 failed：不让整次签到判失败
 	// 反复重试，当天由卡片的结果决定。
 	if st == http.StatusNotFound {
-		return &Part{Outcome: "inactive", Message: "每日签到接口已下线（HTTP 404），由连续签到卡片替代"}
+		return &Part{Outcome: "inactive"}
 	}
 	if st < 200 || st >= 300 {
 		return &Part{Outcome: "failed", Message: fmt.Sprintf("签到接口 HTTP %d: %s", st, truncateText(b, 200))}

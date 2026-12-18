@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,7 +125,18 @@ func (s *Server) runCheckinAll(ctx context.Context, auto bool) []checkin.Result 
 		db.RecordCheckinResult(a.ID, a.DeviceID, res)
 	}
 	if auto {
-		log.Printf("[auto-checkin] 已执行一轮，账号数=%d", len(results))
+		var sb strings.Builder
+		for _, r := range results {
+			if sb.Len() > 0 {
+				sb.WriteString(", ")
+			}
+			if r.Credit > 0 {
+				fmt.Fprintf(&sb, "#%d %s +%d", r.AccountID, outcomeText(r.Outcome), r.Credit)
+			} else {
+				fmt.Fprintf(&sb, "#%d %s", r.AccountID, outcomeText(r.Outcome))
+			}
+		}
+		log.Printf("[auto-checkin] 已执行一轮，账号数=%d：%s", len(results), sb.String())
 	}
 	return results
 }

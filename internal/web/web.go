@@ -222,7 +222,7 @@ func outcomeText(o string) string {
 	case "claimed":
 		return "已领取"
 	case "done":
-		return "已完成"
+		return "今日已签到"
 	case "inactive":
 		return "无活动"
 	case "ineligible":
