@@ -95,18 +95,20 @@ function toggleKeyVisible(btn){
   fitLine(code, 12);
 }
 // 横向自适应：字太多就缩字号，保证整行不折、不截断
-function fitLine(el, base){
+function fitLine(el, base, minSize){
+  minSize = minSize || 8;
   var size = base;
   el.style.fontSize = size + 'px';
   var guard = 0;
-  while (el.scrollWidth > el.clientWidth + 1 && size > 8 && guard++ < 60) {
+  while (el.scrollWidth > el.clientWidth + 1 && size > minSize && guard++ < 60) {
     size -= 0.5;
     el.style.fontSize = size + 'px';
   }
 }
 function fitAllKeyText(){
   document.querySelectorAll('.key-value').forEach(function(el){ fitLine(el, 12); });
-  document.querySelectorAll('.key-meta-row').forEach(function(el){ fitLine(el, 12.5); });
+  // 手机端元信息不缩到 11px 以下；确实放不下就让它横滑
+  document.querySelectorAll('.key-meta-row').forEach(function(el){ fitLine(el, 12.5, window.innerWidth <= 600 ? 11 : 9); });
 }
 window.addEventListener('resize', fitAllKeyText);
 document.addEventListener('DOMContentLoaded', fitAllKeyText);
