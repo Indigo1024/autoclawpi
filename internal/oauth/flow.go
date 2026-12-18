@@ -19,6 +19,7 @@ package oauth
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -31,7 +32,6 @@ import (
 	"time"
 
 	"github.com/hirotomasato/autoclawpi/internal/client"
-	"github.com/hirotomasato/autoclawpi/internal/config"
 )
 
 // CallbackPorts 是官方 OAuth client 的 loopback 白名单端口，按序尝试。
@@ -114,11 +114,15 @@ func NewFlow(panelURL string, vendor string) (*Flow, error) {
 	return f, nil
 }
 
-// newDeviceID 返回持久化的设备号（标准 UUID v4，见 config.DeviceID）。
-// 官方客户端用 crypto.randomUUID() 生成一次后长期复用；上游对 device_id
-// 要求 UUID 形，非 UUID 会回 400001（实测：缺/空 device_id 也是 400001）。
+// newDeviceID 生成标准 UUID v4（带横线）。官方客户端用 crypto.randomUUID()
+// 持久化 device_id；上游对 device_id 要求 UUID 形，非 UUID 会回 400001
+// （实测：缺/空 device_id 也是 400001）。
 func newDeviceID() string {
-	return config.DeviceID()
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // bind 依次尝试白名单端口，都为占用才失败。
@@ -310,8 +314,7 @@ func (f *Flow) SubmitCaptcha(ctx context.Context, cl *client.Client, verifyParam
 }
 
 // Wait 等待回调（或失败/取消/超时），拿到 code 后换 token 并返回结果。
-func (f *Flow) Wait(ctx context.Context, cl *client.Client) (*Result, error) {
-	deadline := time.Now().Add(SessionTimeout)
+func (f *Flow) Wait(ctx context.Context, cl *client.Client) (*Result, error) {	deadline := time.Now().Add(SessionTimeout)
 	for {
 		f.mu.Lock()
 		st, code, state, errMsg := f.status, f.code, f.state, f.errMsg

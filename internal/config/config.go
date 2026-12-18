@@ -2,12 +2,9 @@
 package config
 
 import (
-	"crypto/rand"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Config adalah konfigurasi autoclawpi.
@@ -96,30 +93,4 @@ func Save(c *Config) error {
 		return err
 	}
 	return os.WriteFile(Path("config.json"), b, 0o600)
-}
-
-// DeviceID 返回持久化的设备号（标准 UUID v4）。官方客户端用 crypto.randomUUID()
-// 生成一次后长期复用；这里同样只在文件不存在时生成，之后跨进程复用。
-// 上游对 device_id 要求 UUID 形，非 UUID 会回 400001。
-func DeviceID() string {
-	p := Path("device_id")
-	if b, err := os.ReadFile(p); err == nil {
-		if s := strings.TrimSpace(string(b)); s != "" {
-			return s
-		}
-	}
-	id := newUUIDv4()
-	if err := os.MkdirAll(Dir(), 0o700); err == nil {
-		_ = os.WriteFile(p, []byte(id), 0o600)
-	}
-	return id
-}
-
-// newUUIDv4 生成标准 UUID v4（带横线）。
-func newUUIDv4() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

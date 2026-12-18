@@ -4,7 +4,9 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hirotomasato/autoclawpi/internal/config"
 	"github.com/hirotomasato/autoclawpi/internal/sign"
 )
 
@@ -37,9 +38,20 @@ func New(inferenceBase, userAPIBase string) *Client {
 }
 
 // deviceID mengembalikan ID perangkat persisten.
-// 与官方客户端一致：一份持久化的 UUID v4，跨进程复用（见 config.DeviceID）。
+var deviceIDCache string
+
 func deviceID() string {
-	return config.DeviceID()
+	if deviceIDCache != "" {
+		return deviceIDCache
+	}
+	h, _ := os.Hostname()
+	if h == "" {
+		h = "unknown"
+	}
+	b := make([]byte, 4)
+	rand.Read(b)
+	deviceIDCache = fmt.Sprintf("%s-%s", h, hex.EncodeToString(b))
+	return deviceIDCache
 }
 
 // Do melakukan request dengan User-Agent aplikasi.
