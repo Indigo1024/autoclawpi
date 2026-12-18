@@ -202,3 +202,73 @@ func TestExchangeErrorHint(t *testing.T) {
 		t.Fatalf("状态应为 failed，got %q", f.StatusValue())
 	}
 }
+
+// 回归：滑块第一次被拒（630014）后，同一流程里重新验证成功并收到回调时，
+// Wait 必须能继续跑完换 token（之前 Wait 失败后 runOAuthFlow 退出、exchanging 标记不复位，
+// 面板会卡在「等待回调中」）。
+func TestRetryAfterCaptchaRejected(t *testing.T) {
+	n := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/userapi/overseasv1/zai-oauth-url", func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 1 {
+			json.NewEncoder(w).Encode(map[string]any{"code": 630014, "msg": "审核失败"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{
+			"oauth_url": "https://accounts.example.test/a?state=st-retry", "state": "st-retry",
+		}})
+	})
+	mux.HandleFunc("/userapi/overseasv1/zai-oauth-login", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{
+			"access_token": "Bearer at-r", "refresh_token": "Bearer rt-r", "user_id": "u-r", "user_name": "重试成功",
+		}})
+	})
+	up := httptest.NewServer(mux)
+	defer up.Close()
+	cl := client.New("", up.URL)
+
+	f, err := NewFlow("", "zai")
+	if err != nil {
+		t.Fatalf("NewFlow: %v", err)
+	}
+	defer f.Cancel()
+	if _, err := f.SubmitCaptcha(context.Background(), cl, "bad"); err == nil {
+		t.Fatalf("第一次应被拒")
+	}
+	if f.StatusValue() != "failed" {
+		t.Fatalf("应进入 failed，got %q", f.StatusValue())
+	}
+
+	// 同一流程里重新验证
+	if _, err := f.SubmitCaptcha(context.Background(), cl, "good"); err != nil {
+		t.Fatalf("重试验证应成功：%v", err)
+	}
+	if f.StatusValue() != "waiting_authorize" {
+		t.Fatalf("重试后应为 waiting_authorize，got %q", f.StatusValue())
+	}
+
+	done := make(chan *Result, 1)
+	errc := make(chan error, 1)
+	go func() {
+		res, err := f.Wait(context.Background(), cl)
+		if err != nil {
+			errc <- err
+			return
+		}
+		done <- res
+	}()
+	if err := f.InjectCallback("http://localhost/auth/callback-zai?code=c&state=st-retry"); err != nil {
+		t.Fatalf("InjectCallback: %v", err)
+	}
+	select {
+	case res := <-done:
+		if res.UserName != "重试成功" {
+			t.Fatalf("res=%+v", res)
+		}
+	case err := <-errc:
+		t.Fatalf("Wait 失败：%v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("重试后卡住，没换到 token")
+	}
+}

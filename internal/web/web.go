@@ -692,12 +692,44 @@ func (s *Server) handleAccountsLoginBegin(w http.ResponseWriter, r *http.Request
 	})
 }
 
+// waitOAuthResult 等待一次登录流程出结果。
+// 滑块被拒（630014）等可重试的失败后，同一流程仍可让用户重新验证：Wait 会先返回错误，
+// 但流程对象还在，用户重新验证后状态会推进到 waiting_captcha / waiting_authorize / exchanging。
+// 所以这里循环等待，直到流程真正结束（成功 / 取消 / 超时 / 重试后再次失败）。
+func (s *Server) waitOAuthResult(ctx context.Context, f *oauth.Flow) (*oauth.Result, error) {
+	for {
+		res, err := f.Wait(ctx, s.cl)
+		if err == nil {
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		switch f.StatusValue() {
+		case "failed":
+			// 等用户在同一流程里重新验证（可能几十秒后）；状态变了就回去继续等结果，
+			// 否则等到 ctx 到期（SessionTimeout+30s）自然退出。
+			for f.StatusValue() == "failed" {
+				if ctx.Err() != nil {
+					return nil, err
+				}
+				f.WaitStateChange(ctx, 2*time.Second)
+			}
+			if f.StatusValue() == "cancelled" {
+				return nil, err
+			}
+		default:
+			return nil, err
+		}
+	}
+}
+
 // runOAuthFlow 等回调 → 换 token → 入库 → 抓余额。
 func (s *Server) runOAuthFlow(f *oauth.Flow) {
 	ctx, cancel := context.WithTimeout(context.Background(), oauth.SessionTimeout+30*time.Second)
 	defer cancel()
 
-	res, err := f.Wait(ctx, s.cl)
+	res, err := s.waitOAuthResult(ctx, f)
 	if err != nil {
 		return // flow 自身已标记 failed/cancelled
 	}

@@ -210,6 +210,17 @@ func (f *Flow) StatusValue() string {
 	return f.status
 }
 
+// WaitStateChange 阻塞到流程状态变化（或 timeout），返回当前状态。
+// 给外层 runOAuthFlow 用：滑块被拒后在同一流程里重新验证时，靠它唤醒继续等回调。
+func (f *Flow) WaitStateChange(ctx context.Context, maxWait time.Duration) string {
+	select {
+	case <-f.notify:
+	case <-ctx.Done():
+	case <-time.After(maxWait):
+	}
+	return f.StatusValue()
+}
+
 // SaveCaptcha 只保存滑块回执，不立刻换授权页。
 // 官方流程（magpie 一致）是：滑块通过 → 存回执 → 用户点「继续授权」才提交，
 // 给阿里云侧留出回执核验的时间；立刻提交会拿到 400001/630014。
@@ -303,8 +314,7 @@ func (f *Flow) SubmitCaptcha(ctx context.Context, cl *client.Client, verifyParam
 }
 
 // Wait 等待回调（或失败/取消/超时），拿到 code 后换 token 并返回结果。
-func (f *Flow) Wait(ctx context.Context, cl *client.Client) (*Result, error) {
-	deadline := time.Now().Add(SessionTimeout)
+func (f *Flow) Wait(ctx context.Context, cl *client.Client) (*Result, error) {	deadline := time.Now().Add(SessionTimeout)
 	for {
 		f.mu.Lock()
 		st, code, state, errMsg := f.status, f.code, f.state, f.errMsg
@@ -355,6 +365,9 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 	if err != nil {
 		msg := explainOAuthErr(err)
 		log.Printf("[oauth] 换取 Token 失败（vendor=%s）：%v", f.Vendor, err)
+		f.mu.Lock()
+		f.exchanging = false
+		f.mu.Unlock()
 		f.fail(msg)
 		return nil, fmt.Errorf("%s", msg)
 	}
@@ -376,6 +389,9 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 			msg = fmt.Sprintf("换取 Token 失败（%d）：上游限流，请稍等一会儿再试", out.Code)
 		}
 		log.Printf("[oauth] 换取 Token 失败（vendor=%s code=%d msg=%s）", f.Vendor, out.Code, out.Msg)
+		f.mu.Lock()
+		f.exchanging = false
+		f.mu.Unlock()
 		f.fail(msg)
 		return nil, fmt.Errorf("%s", msg)
 	}
