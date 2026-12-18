@@ -42,25 +42,33 @@
     <div style="font-size:13px;color:#94a3b8;margin-bottom:10px">第二步：在新窗口完成授权</div>
     <div style="background:rgba(0,0,0,.25);border-radius:10px;padding:14px;font-size:13px;color:#cbd5e1;line-height:1.8">
       授权页已就绪。<a id="auth-link" href="#" target="_blank" rel="noopener" style="color:#818cf8;font-weight:600">点此打开授权页</a>
-      （弹窗被拦时点这里）。完成后会自动回来，页面会显示结果。
+      （弹窗被拦时点这里）。
+      <div style="font-size:12px;color:#94a3b8;margin-top:6px">在新标签页里登录授权；登录成功后那个标签页会变成打不开的 <code class="mono" style="font-size:11px">localhost</code> 地址。复制它的地址栏，回到本页粘贴即可。</div>
     </div>
+
+    <div style="margin-top:12px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);border-radius:10px;padding:12px 14px;font-size:12.5px;color:#fbbf24;line-height:1.8">
+      <div style="font-weight:600;margin-bottom:4px"><i class="fas fa-triangle-exclamation"></i> 面板在服务器上，你这台电脑的 localhost 回调打不通</div>
+      授权完成后浏览器会跳到 <code class="mono" style="color:#fde68a">http://localhost:<span id="hint-port">18432</span>/auth/callback-<span id="hint-vendor">zai</span>?code=…&amp;state=…</code>，<b>页面打不开是正常的</b>（那台电脑上没人监听这个端口）。
+      <div style="margin-top:8px;color:#fde68a;font-weight:600">两种做法，任选其一：</div>
+      <div style="margin-top:4px">① <b style="color:#fde68a">把打不开那个页面的地址栏整条地址复制下来</b>，粘到下面提交（最简单，5 分钟内有效）。</div>
+      <div style="margin-top:4px">② 想让它自动回调：在你这台电脑的终端里先开一条隧道（把 IP/端口换成面板服务器的，并带上你的密钥参数），再发起登录：
+        <div class="mono" style="background:rgba(0,0,0,.35);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:11px;color:#fde68a;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="tunnel-cmd" style="word-break:break-all">ssh -L 18432:127.0.0.1:18432 root@&lt;服务器IP&gt; -p &lt;SSH端口&gt;</span>
+          <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="copyTunnel()"><i class="fas fa-copy"></i>复制</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <input type="text" id="manual-url" placeholder="粘贴回调地址：http://localhost:18432/auth/callback-zai?code=...&state=..." class="mono" style="flex:1;min-width:220px;font-size:11px;padding:10px 12px">
+      <button class="btn btn-primary" style="padding:10px 14px;font-size:13px" onclick="submitManualCallback()"><i class="fas fa-paper-plane"></i>提交回调</button>
+    </div>
+    <div id="manual-msg" style="margin-top:8px;font-size:12px;word-break:break-all"></div>
+
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
       <button class="btn btn-ghost" style="padding:9px 14px" onclick="cancelLogin()"><i class="fas fa-times"></i>取消登录</button>
       <span style="font-size:12px;color:#64748b;align-self:center">等待回调中…（最长 5 分钟）</span>
     </div>
-
-    <details style="margin-top:14px;font-size:12px;color:#64748b">
-      <summary style="cursor:pointer;color:#64748b">回调连不上（服务器没有本地浏览器 / 没开 SSH 隧道）？点这里粘贴回调地址</summary>
-      <div style="margin-top:10px;line-height:1.8">
-        授权后浏览器会被带到 <code class="mono">http://localhost:端口/auth/callback-…?code=…&amp;state=…</code>。
-        页面打不开没关系：把地址栏整条地址复制下来粘到下面即可继续。
-      </div>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-        <input type="text" id="manual-url" placeholder="http://localhost:18432/auth/callback-zai?code=...&state=..." class="mono" style="flex:1;min-width:200px;font-size:11px;padding:8px 10px">
-        <button class="btn btn-primary" style="padding:8px 12px;font-size:12px" onclick="submitManualCallback()"><i class="fas fa-paper-plane"></i>提交回调</button>
-      </div>
-      <div id="manual-msg" style="margin-top:6px;font-size:12px"></div>
-    </details>
   </div>
 
   <div id="stage-done" style="display:none;text-align:center;padding:20px 0">
@@ -75,7 +83,7 @@
 </div>
 
 <script>
-var state = {flow: '', timer: null, captchaInited: false};
+var state = {flow: '', timer: null, captchaInited: false, port: 18432, host: ''};
 
 function showStage(name) {
   ['pick','captcha','authorize','done'].forEach(function(s){
@@ -118,6 +126,8 @@ function beginLogin(vendor) {
     .then(function(d){
       if (!d.ok) { showMsg(d.msg || '发起登录失败', 'err'); return; }
       state.flow = d.vendor;
+      state.port = d.port || 18432;
+      state.host = d.host || location.hostname;
       loadCaptchaConfig();
     })
     .catch(function(e){ showMsg('发起登录失败：' + e.message, 'err'); });
@@ -218,8 +228,31 @@ function submitCaptcha(receipt) {
 function openAuthorize(url) {
   showStage('authorize');
   document.getElementById('auth-link').href = url;
-  window.open(url, '_blank', 'noopener');
+  var port = state.port || 18432;
+  var vendor = state.flow || 'zai';
+  var elP = document.getElementById('hint-port');
+  var elV = document.getElementById('hint-vendor');
+  var elT = document.getElementById('tunnel-cmd');
+  if (elP) elP.textContent = port;
+  if (elV) elV.textContent = vendor;
+  if (elT) elT.textContent = 'ssh -L ' + port + ':127.0.0.1:' + port + ' root@<服务器IP> -p <SSH端口>';
+  var inp = document.getElementById('manual-url');
+  if (inp) inp.placeholder = '粘贴回调地址：http://localhost:' + port + '/auth/callback-' + vendor + '?code=...&state=...';
+  if (!state.resumed) window.open(url, '_blank', 'noopener');
+  state.resumed = false;
   startPoll();
+}
+
+function copyTunnel() {
+  var t = document.getElementById('tunnel-cmd');
+  if (!t) return;
+  var text = t.textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function(){
+      var b = event && event.target ? event.target.closest('button') : null;
+      if (b) { var old = b.innerHTML; b.innerHTML = '<i class="fas fa-check"></i>已复制'; setTimeout(function(){ b.innerHTML = old; }, 1500); }
+    }).catch(function(){});
+  }
 }
 
 function startPoll() {
@@ -246,7 +279,7 @@ function submitManualCallback() {
   var url = document.getElementById('manual-url').value.trim();
   var msgEl = document.getElementById('manual-msg');
   if (!url) { msgEl.style.color = '#f87171'; msgEl.textContent = '请粘贴完整回调地址'; return; }
-  msgEl.style.color = '#64748b'; msgEl.textContent = '正在提交…';
+  msgEl.style.color = '#94a3b8'; msgEl.textContent = '正在提交…';
   fetch('/accounts/login/manual-callback', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({url: url})
@@ -280,9 +313,10 @@ function resetUI() {
 // 若页面刷新时流程仍在进行，自动接续状态
 fetch('/accounts/login/status').then(function(r){ return r.json(); }).then(function(d){
   if (d.status === 'waiting_authorize' && d.auth_url) {
-    document.getElementById('auth-link').href = d.auth_url;
-    showStage('authorize');
-    startPoll();
+    state.resumed = true;
+    if (d.port) state.port = d.port;
+    if (d.vendor) state.flow = d.vendor;
+    openAuthorize(d.auth_url);
   } else if (d.status === 'waiting_captcha') {
     showStage('captcha');
     loadCaptchaConfig();

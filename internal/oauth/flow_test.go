@@ -74,6 +74,33 @@ func TestInjectCallbackStateCheck(t *testing.T) {
 	}
 }
 
+// 用户粘贴的各种形态都要能解析出 code/state（完整 URL、无协议、只粘 query）。
+func TestInjectCallbackPasteShapes(t *testing.T) {
+	shapes := []string{
+		"http://localhost:18432/auth/callback-zai?code=c1&state=st",
+		"localhost:18432/auth/callback-zai?code=c1&state=st",
+		"/auth/callback-zai?code=c1&state=st",
+		"code=c1&state=st",
+		"code=c1\n&state=st",
+	}
+	for _, shape := range shapes {
+		f, err := NewFlow("", "zai")
+		if err != nil {
+			t.Fatalf("NewFlow: %v", err)
+		}
+		f.mu.Lock()
+		f.status = "waiting_authorize"
+		f.expectedSt = "st"
+		f.mu.Unlock()
+		if err := f.InjectCallback(shape); err != nil {
+			t.Errorf("形态 %q 应被接受：%v", shape, err)
+		} else if f.StatusValue() != "exchanging" {
+			t.Errorf("形态 %q 应进入 exchanging，got %q", shape, f.StatusValue())
+		}
+		f.Cancel()
+	}
+}
+
 // 回调缺 code 或带 error 都要给出中文原因。
 func TestInjectCallbackErrorParam(t *testing.T) {
 	f, err := NewFlow("", "google")

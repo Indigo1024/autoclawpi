@@ -311,9 +311,19 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 		return nil, fmt.Errorf("%s", msg)
 	}
 	if out.Code != 0 || out.Data == nil || out.Data.AccessToken == "" {
-		msg := fmt.Sprintf("换取 Token 失败：code=%d %s", out.Code, out.Msg)
-		if out.Code == 400002 || out.Code == 630000 || out.Code == 631000 {
-			msg = fmt.Sprintf("换取 Token 失败（%d %s）：code 已用过期或 state 不匹配，请重新发起登录", out.Code, out.Msg)
+		msg := fmt.Sprintf("换取 Token 失败（%d）%s", out.Code, out.Msg)
+		switch out.Code {
+		case 400002:
+			msg = fmt.Sprintf("换取 Token 失败（400002 %s）：code 已用过或 state 不匹配，请重新发起登录", out.Msg)
+		case 630000, 631000:
+			msg = fmt.Sprintf("换取 Token 失败（%d %s）：登录授权已失效，请重新发起登录", out.Code, out.Msg)
+		case 631001:
+			msg = "换取 Token 失败（631001）：回调里的 code 已失效（超过 5 分钟或已用过），请重新发起登录"
+		case 429, 429000, 429001, 630429:
+			msg = fmt.Sprintf("换取 Token 失败（%d %s）：上游限流，请稍等后再试", out.Code, out.Msg)
+		}
+		if out.Code == 429000 || strings.Contains(out.Msg, "too many") || strings.Contains(out.Msg, "频繁") {
+			msg = fmt.Sprintf("换取 Token 失败（%d）：上游限流，请稍等一会儿再试", out.Code)
 		}
 		f.fail(msg)
 		return nil, fmt.Errorf("%s", msg)
@@ -356,7 +366,17 @@ func (f *Flow) exchange(ctx context.Context, cl *client.Client, code, state stri
 // InjectCallback 接收用户手动粘贴的回调地址（浏览器被带到 localhost 但连不通时
 // 的兜底通路）：校验 state 后与自动回调同样进入换取 Token 阶段。
 func (f *Flow) InjectCallback(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	// 用户可能只粘了 query 片段（code=..&state=..）或整条 URL，两种都收
+	if !strings.Contains(raw, "code=") && !strings.Contains(raw, "state=") && strings.Contains(raw, "/auth/callback-") {
+		raw = "http://localhost/" + raw
+	}
+	if !strings.Contains(raw, "?") && (strings.Contains(raw, "code=") || strings.Contains(raw, "state=")) {
+		raw = "http://localhost/?" + raw
+	}
+	// 去掉复制时常带的换行/空白
+	raw = strings.Join(strings.Fields(raw), "")
+	u, err := url.Parse(raw)
 	if err != nil {
 		return fmt.Errorf("回调地址无法解析：%v", err)
 	}
@@ -495,6 +515,8 @@ func explainOAuthErr(err error) string {
 			return "请求参数被上游拒绝（400001）：请确认滑块已完成且回调地址在白名单内"
 		case 630000, 631000:
 			return "需要重新登录授权（账号态失效）"
+		case 631001:
+			return "登录失败：回调里的 code 已失效（超过 5 分钟或已用过），请重新发起登录"
 		}
 	}
 	if len(msg) > 220 {

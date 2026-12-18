@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -592,8 +593,13 @@ func (s *Server) handleAccountsLoginBegin(w http.ResponseWriter, r *http.Request
 
 	go s.runOAuthFlow(f)
 
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "status": "waiting_captcha", "vendor": vendor, "port": f.Port,
+		"host": host,
 	})
 }
 
