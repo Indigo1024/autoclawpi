@@ -213,6 +213,13 @@ func templateFuncs() template.FuncMap {
 			}
 			return "fa-info-circle"
 		},
+		// maskKey 把密钥打码：保留前 8 位，其余换成圆点。
+		"maskKey": func(k string) string {
+			if len(k) <= 8 {
+				return "••••••••"
+			}
+			return k[:8] + "••••••••••••••••••••••••••••••••••"
+		},
 	}
 }
 
