@@ -36,6 +36,11 @@
 - **API Docs** — endpoint reference with curl examples
 - **Responsive** — collapsible sidebar, adaptive layout
 
+### ♻️ 账号续期
+- 后台每 20 分钟检查一次，access token 距过期不足 6 小时就用 refresh token 续期并写回
+- 请求遇 401 时也会顺带刷新并重试
+- 面板账号页「续期」按钮可手动强制刷新一次
+
 ### 🔐 Security
 - Web panel password protection
 - API key authentication for OpenAI endpoint
@@ -176,13 +181,19 @@ autoclawpi
 ├── internal/
 │   ├── client/           # AutoClaw HTTP API client (inference, catalog, OAuth)
 │   ├── config/           # Configuration loading (rate limit, ports, etc.)
-│   ├── db/               # SQLite database layer (accounts, logs, config)
+│   ├── db/               # SQLite database layer (accounts, logs, config, API keys)
 │   ├── server/           # OpenAI-compatible proxy + token bucket rate limiter
 │   ├── oauth/            # 国际版 OAuth 登录流程（滑块 → 授权 → 本地回调 → 换 token）
+│   ├── checkin/          # 国际版签到（user-info → task-list/task-complete → 卡片 → 领取）
 │   ├── sign/             # X-Auth signature generation (md5-based)
 │   ├── store/            # Credential storage (AES-GCM encrypted)
 │   └── web/              # Web management panel
-│       └── templates/    # HTML templates (glassmorphism dark theme)
+│       ├── auto_checkin.go  # 每日自动签到（08:00 CST 后跑一轮）
+│       ├── token_renew.go   # 自动续期（到期前 6h 用 refresh token 换新）
+│       ├── models_agg.go    # 各账号可用模型聚合
+│       ├── api_page.go      # API 密钥页面
+│       ├── api_test_panel.go # 面板内测试页（内部直调 /v1 handler）
+│       └── templates/       # HTML templates (glassmorphism dark theme)
 └── go.mod
 ```
 
