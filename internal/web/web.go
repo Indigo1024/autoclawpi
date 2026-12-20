@@ -114,6 +114,7 @@ func New(cl *client.Client, opts ...Option) *Server {
 	s.mux.HandleFunc("/health", s.authMiddleware(s.handleHealth))
 	s.mux.HandleFunc("/health/run", s.authMiddleware(s.handleHealthRun))
 	s.mux.HandleFunc("/logs", s.authMiddleware(s.handleLogs))
+	s.mux.HandleFunc("/logs/panel", s.authMiddleware(s.handleLogsPanel))
 	s.mux.HandleFunc("/auth/callback-zai", s.handleOAuthCallback)
 	s.mux.HandleFunc("/auth/callback-google", s.handleOAuthCallback)
 	s.mux.HandleFunc("/login", s.handleLogin)
@@ -990,10 +991,10 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := db.ListAccounts()
 	logs, _ := db.ListRecentCheckinLogs(50)
 	s.renderTemplate(w, "checkin.html", "checkin", map[string]any{
-		"Accounts":       accounts,
-		"CheckinLogs":    logs,
-		"AutoCheckin":    AutoCheckinEnabled(),
-		"AutoLastRun":    autoCheckinLastRunText(),
+		"Accounts":    accounts,
+		"CheckinLogs": logs,
+		"AutoCheckin": AutoCheckinEnabled(),
+		"AutoLastRun": autoCheckinLastRunText(),
 	})
 }
 
@@ -1011,15 +1012,16 @@ func (s *Server) handleCheckinRun(w http.ResponseWriter, r *http.Request) {
 	results := s.runCheckinAll(r.Context(), false)
 	logs, _ := db.ListRecentCheckinLogs(50)
 	// 手动点击后只返回日志面板片段（htmx outerHTML 替换 #checkin-logbox）
-	s.renderFragment(w, "checkin_logbox", "checkin_logbox", map[string]any{
+	s.renderFragment(w, "checkin.html", "checkin_logbox", map[string]any{
 		"Results":     results,
 		"CheckinLogs": logs,
 	})
 }
 
 // renderFragment 渲染模板里单个 define 片段（用于 htmx 局部刷新）。
+// name 是模板文件名（如 checkin.html / logs.html），define 是其中的片段名。
 func (s *Server) renderFragment(w http.ResponseWriter, name, define string, data map[string]any) {
-	tmpl := template.Must(template.New("").Funcs(templateFuncs()).Parse(s.tmplStr("checkin.html")))
+	tmpl := template.Must(template.New("").Funcs(templateFuncs()).Parse(s.tmplStr(name)))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := tmpl.ExecuteTemplate(w, define, data); err != nil {
 		http.Error(w, err.Error(), 500)
@@ -1140,6 +1142,19 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	logs, _ := db.ListLogs(100)
 	totalReq, totalTokens, totalCost, _ := db.LogStats()
 	s.renderTemplate(w, "logs.html", "logs", map[string]any{
+		"BaseURL":     baseURLOf(r),
+		"Logs":        logs,
+		"TotalReq":    totalReq,
+		"TotalTokens": totalTokens,
+		"TotalCost":   totalCost,
+	})
+}
+
+// handleLogsPanel 只渲染请求日志面板片段（htmx 每 3 秒轮询，实时刷新）。
+func (s *Server) handleLogsPanel(w http.ResponseWriter, r *http.Request) {
+	logs, _ := db.ListLogs(100)
+	totalReq, totalTokens, totalCost, _ := db.LogStats()
+	s.renderFragment(w, "logs.html", "logs_panel", map[string]any{
 		"BaseURL":     baseURLOf(r),
 		"Logs":        logs,
 		"TotalReq":    totalReq,

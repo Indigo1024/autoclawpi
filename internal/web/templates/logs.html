@@ -1,8 +1,9 @@
-{{define "content"}}
+{{define "logs_panel"}}
+<div id="logs-panel" hx-get="/logs/panel" hx-trigger="every 3s" hx-target="#logs-panel" hx-swap="outerHTML">
 <div class="row" style="margin-bottom:18px;align-items:flex-start">
   <div>
-    <h1 class="page-title">请求日志</h1>
-    <p class="page-sub">实时 API 请求记录 · 终端视图</p>
+    <h1 class="page-title">实时请求日志</h1>
+    <p class="page-sub">实时 API 请求记录 · 终端视图 · 每 3 秒自动刷新</p>
   </div>
   <div style="display:flex;gap:8px;font-size:12px">
     <div style="padding:6px 10px;background:rgba(0,0,0,0.3);border-radius:8px;border:1px solid rgba(255,255,255,0.04);text-align:center">
@@ -49,4 +50,9 @@
   <div style="margin-top:4px;color:#2a2a32">_</div>
 </div>
 {{end}}
+</div>
+{{end}}
+
+{{define "content"}}
+{{template "logs_panel" .}}
 {{end}}
