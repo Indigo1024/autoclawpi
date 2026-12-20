@@ -5,7 +5,6 @@ package store
 import (
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/hirotomasato/autoclawpi/internal/db"
 )
@@ -45,7 +44,7 @@ func Save(c *Creds) error {
 		existing.UserID = c.UserID
 		existing.UserName = c.UserName
 		existing.DeviceID = c.DeviceID
-		existing.LastUsedAt = time.Now().UTC().Format(time.RFC3339)
+		existing.LastUsedAt = db.NowDateTime()
 		return db.UpdateAccount(existing)
 	}
 	// create new

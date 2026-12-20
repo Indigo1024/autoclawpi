@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -32,14 +31,14 @@ type Account struct {
 
 // CheckinLog mencatat history check-in.
 type CheckinLog struct {
-	ID         int64  `json:"id"`
-	AccountID  int64  `json:"account_id"`
-	Date       string `json:"date"`       // YYYY-MM-DD
-	TaskID     string `json:"task_id"`    // daily_signin, dll
-	Points     int    `json:"points"`
-	Status     string `json:"status"`     // success | already_done | failed
-	DeviceID   string `json:"device_id"`
-	CreatedAt  string `json:"created_at"`
+	ID        int64  `json:"id"`
+	AccountID int64  `json:"account_id"`
+	Date      string `json:"date"`    // YYYY-MM-DD
+	TaskID    string `json:"task_id"` // daily_signin, dll
+	Points    int    `json:"points"`
+	Status    string `json:"status"` // success | already_done | failed
+	DeviceID  string `json:"device_id"`
+	CreatedAt string `json:"created_at"`
 }
 
 // Init membuka/membuat database dan menjalankan migrasi.
@@ -126,14 +125,17 @@ func migrate() error {
 	if _, err := DB.Exec(schema); err != nil {
 		return err
 	}
-	return migrateAPIKeys()
+	if err := migrateAPIKeys(); err != nil {
+		return err
+	}
+	return migrateTimesToCST()
 }
 
 // --- Account CRUD ---
 
 // AddAccount menyimpan akun baru.
 func AddAccount(name, accessToken, refreshToken, provider, userID, userName, deviceID string) (int64, error) {
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := NowDateTime()
 	res, err := DB.Exec(`INSERT INTO accounts (name, access_token, refresh_token, provider, user_id, user_name, device_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		name, accessToken, refreshToken, provider, userID, userName, deviceID, now)
 	if err != nil {
@@ -210,7 +212,7 @@ func UpdatePoints(id int64, points int) error {
 
 // AddCheckinLog mencatat hasil check-in.
 func AddCheckinLog(accountID int64, date, taskID string, points int, status, deviceID string) error {
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := NowDateTime()
 	_, err := DB.Exec(`INSERT INTO checkin_log (account_id, date, task_id, points, status, device_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		accountID, date, taskID, points, status, deviceID, now)
 	return err
@@ -305,8 +307,8 @@ type LogEntry struct {
 }
 
 func AddLog(l *LogEntry) (int64, error) {
-	res, err := DB.Exec(`INSERT INTO logs (account_id, model, prompt_tokens, completion_tokens, total_tokens, cost, status, error, created_at, api_key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`,
-		l.AccountID, l.Model, l.PromptTokens, l.CompletionTokens, l.TotalTokens, l.Cost, l.Status, l.Error, l.APIKeyID)
+	res, err := DB.Exec(`INSERT INTO logs (account_id, model, prompt_tokens, completion_tokens, total_tokens, cost, status, error, created_at, api_key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		l.AccountID, l.Model, l.PromptTokens, l.CompletionTokens, l.TotalTokens, l.Cost, l.Status, l.Error, NowDateTime(), l.APIKeyID)
 	if err != nil {
 		return 0, err
 	}
@@ -334,6 +336,6 @@ func ListLogs(limit int) ([]LogEntry, error) {
 }
 
 func LogStats() (totalReq int, totalTokens int, totalCost float64, err error) {
-	err = DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0) FROM logs WHERE created_at >= datetime('now', 'start of day')`).Scan(&totalReq, &totalTokens, &totalCost)
+	err = DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0) FROM logs WHERE created_at >= ?`, NowDate()+" 00:00:00").Scan(&totalReq, &totalTokens, &totalCost)
 	return
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // APIKey 是面板里创建的一把访问密钥（OpenAI 兼容接口的 Authorization: Bearer）。
@@ -72,7 +71,7 @@ func CreateAPIKey(name, note string) (*APIKey, error) {
 		return nil, fmt.Errorf("名称不能为空")
 	}
 	key := NewAPIKeyToken()
-	now := time.Now().Format("2006-01-02 15:04:05")
+	now := NowDateTime()
 	res, err := DB.Exec(`INSERT INTO api_keys (name, key, note, enabled, created_at) VALUES (?, ?, ?, 1, ?)`, name, key, note, now)
 	if err != nil {
 		return nil, err
@@ -140,7 +139,7 @@ func TouchAPIKey(id int64) {
 	if id <= 0 {
 		return
 	}
-	_, _ = DB.Exec(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`, time.Now().Format("2006-01-02 15:04:05"), id)
+	_, _ = DB.Exec(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`, NowDateTime(), id)
 }
 
 // HasEnabledAPIKeys 是否至少有一把启用的面板 key。

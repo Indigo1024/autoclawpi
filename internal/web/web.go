@@ -529,7 +529,7 @@ func (s *Server) handleAccountRefresh(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	fmt.Fprintf(w, `<div style="padding:10px 12px;border-radius:10px;background:rgba(5,150,105,0.12);color:#34d399;font-size:13px"><i class="fas fa-check-circle"></i> 已续期，新的 token 有效期约 1 天（%s）</div>`,
-		template.HTMLEscapeString(time.Now().Format("01-02 15:04")))
+		template.HTMLEscapeString(db.NowCST().Format("01-02 15:04")))
 }
 
 func (s *Server) handleAccountDetail(w http.ResponseWriter, r *http.Request, id int64) {

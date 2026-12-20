@@ -117,7 +117,7 @@ func (s *Server) buildModelsCatalog(ctx context.Context) (*ModelsCache, error) {
 	sort.SliceStable(out, func(i, j int) bool {
 		return modelSortKey(out[i].ID) < modelSortKey(out[j].ID)
 	})
-	c := &ModelsCache{UpdatedAt: time.Now().Format("2006-01-02 15:04"), Models: out}
+	c := &ModelsCache{UpdatedAt: db.NowDateTime()[:16], Models: out}
 	saveModelsCache(c)
 	return c, nil
 }
