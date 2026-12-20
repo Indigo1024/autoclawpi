@@ -225,7 +225,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 // forward mengirim request ke upstream dan menulis response ke klien.
 // Untuk response non-streaming, membaca tubuh penuh dulu, parse token usage, lalu log.
-// Untuk streaming, melewatkan data langsung tanpa log.
+// Untuk streaming, data SSE dialirkan ke klien sambil dikumpulkan; setelah selesai
+// usage dari chunk terakhir diekstrak dan dicatat.
 func (s *Server) forward(ctx context.Context, acct db.Account, route string, body []byte, stream bool, w http.ResponseWriter) (int, string, []byte, error) {
 	baseURL := s.cl.InferenceBase
 	if baseURL == "" {
@@ -271,8 +272,6 @@ func (s *Server) forward(ctx context.Context, acct db.Account, route string, bod
 		statusCode = 200
 	}
 
-	// Baca response body untuk logging (non-streaming)
-	// (TeeReader digunakan untuk streaming path, baca langsung untuk non-streaming)
 	// Stream balik ke klien
 	w.Header().Set("Content-Type", ct)
 	if stream {
@@ -281,6 +280,8 @@ func (s *Server) forward(ctx context.Context, acct db.Account, route string, bod
 		w.WriteHeader(statusCode)
 		flusher, _ := w.(http.Flusher)
 		buf := make([]byte, 32*1024)
+		var usageBuf []byte // 最近一个带 usage 的 SSE data 行，流结束后解析记账
+		var lineBuf []byte  // 跨 chunk 的半行缓冲
 		for {
 			n, rerr := resp.Body.Read(buf)
 			if n > 0 {
@@ -295,7 +296,10 @@ func (s *Server) forward(ctx context.Context, acct db.Account, route string, bod
 					data = data[idx+next+1:]
 				}
 				if len(data) > 0 {
+					// 记录带 usage 的行（chunk 可能跨读，用行缓冲拼完整）
+					lineBuf, usageBuf = scanUsageLines(lineBuf, data, usageBuf)
 					if _, werr := w.Write(data); werr != nil {
+						go logUsage(acct.ID, route, append([]byte(nil), usageBuf...), apiKeyIDFrom(ctx))
 						return statusCode, ct, nil, nil
 					}
 					if flusher != nil {
@@ -307,6 +311,7 @@ func (s *Server) forward(ctx context.Context, acct db.Account, route string, bod
 				break
 			}
 		}
+		go logUsage(acct.ID, route, append([]byte(nil), usageBuf...), apiKeyIDFrom(ctx))
 		return statusCode, ct, nil, nil
 	}
 
@@ -377,6 +382,29 @@ func stripNonStandard(body []byte) []byte {
 }
 
 // logUsage parse response body dan catat ke database.
+// scanUsageLines 把新读到的 SSE 数据并入行缓冲，逐行找出带 usage 的 data 行。
+// 返回更新后的半行缓冲与最近一次 usage JSON（不含 "data:" 前缀）。
+// 单独拆出来便于测试：SSE chunk 在任意字节处被切开时也能拼回整行。
+func scanUsageLines(lineBuf, data, usageBuf []byte) (newLineBuf, newUsageBuf []byte) {
+	lineBuf = append(lineBuf, data...)
+	for {
+		i := bytes.IndexByte(lineBuf, '\n')
+		if i < 0 {
+			break
+		}
+		line := bytes.TrimSpace(lineBuf[:i])
+		lineBuf = lineBuf[i+1:]
+		if bytes.HasPrefix(line, []byte("data:")) && bytes.Contains(line, []byte(`"usage"`)) {
+			usageBuf = append(usageBuf[:0], bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))...)
+		}
+	}
+	// 限制半行缓冲大小，防止异常上游无限累积
+	if len(lineBuf) > 1<<20 {
+		lineBuf = nil
+	}
+	return lineBuf, usageBuf
+}
+
 func logUsage(acctID int64, model string, body []byte, apiKeyID int64) {
 	// Strip ALL WAF prefixes
 	for bytes.Contains(body, []byte(`"message":"forbidden"`)) {
